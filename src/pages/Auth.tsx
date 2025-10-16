@@ -3,12 +3,26 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { supabase } from '@/integrations/supabase/client';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { toast } from '@/hooks/use-toast';
 import Navbar from '@/components/Navbar';
 import { Leaf } from 'lucide-react';
+
+// 🔥 Firebase imports
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signInWithPopup,
+  onAuthStateChanged,
+} from 'firebase/auth';
+import { auth, googleProvider } from '@/lib/firebaseClient';
 
 const Auth = () => {
   const [isLogin, setIsLogin] = useState(true);
@@ -19,33 +33,24 @@ const Auth = () => {
   const navigate = useNavigate();
   const { t } = useLanguage();
 
+  // 🔒 Check if user already logged in
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) {
         navigate('/');
       }
     });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session) {
-        navigate('/');
-      }
-    });
-
-    return () => subscription.unsubscribe();
+    return () => unsubscribe();
   }, [navigate]);
 
+  // ⚙️ Handle login or signup
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
       if (isLogin) {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
+        await signInWithEmailAndPassword(auth, email, password);
         toast({
           title: 'Welcome back!',
           description: 'Successfully logged in',
@@ -59,19 +64,13 @@ const Auth = () => {
           });
           return;
         }
-        const { error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: `${window.location.origin}/`,
-          },
-        });
-        if (error) throw error;
+        await createUserWithEmailAndPassword(auth, email, password);
         toast({
           title: 'Account created!',
-          description: 'Please check your email to verify your account',
+          description: 'You are now registered.',
         });
       }
+      navigate('/');
     } catch (error: any) {
       toast({
         title: 'Error',
@@ -80,6 +79,24 @@ const Auth = () => {
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  // 🧭 Handle Google Sign-In
+  const handleGoogleLogin = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      toast({
+        title: 'Welcome!',
+        description: 'Logged in with Google successfully',
+      });
+      navigate('/');
+    } catch (error: any) {
+      toast({
+        title: 'Error',
+        description: error.message,
+        variant: 'destructive',
+      });
     }
   };
 
@@ -108,7 +125,9 @@ const Auth = () => {
                   onClick={() => setIsLogin(!isLogin)}
                   className="text-primary font-semibold hover:underline"
                 >
-                  {isLogin ? t('auth.signupButton') : t('auth.loginButton')}
+                  {isLogin
+                    ? t('auth.signupButton')
+                    : t('auth.loginButton')}
                 </button>
               </CardDescription>
             </CardHeader>
@@ -145,7 +164,9 @@ const Auth = () => {
                       id="confirmPassword"
                       type="password"
                       value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onChange={(e) =>
+                        setConfirmPassword(e.target.value)
+                      }
                       required
                       className="transition-all focus:scale-105"
                     />
@@ -165,6 +186,16 @@ const Auth = () => {
                     : t('auth.signupButton')}
                 </Button>
               </form>
+
+              {/* 🌿 Google Login Button */}
+              <Button
+                type="button"
+                className="w-full mt-4"
+                variant="outline"
+                onClick={handleGoogleLogin}
+              >
+                Continue with Google
+              </Button>
             </CardContent>
           </Card>
         </div>
