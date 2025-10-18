@@ -1,34 +1,37 @@
 import { Leaf, Truck, ShieldCheck } from "lucide-react";
 import { Card } from "@/components/ui/card";
-
-const features = [
-  {
-    icon: Leaf,
-    title: "100% Herbal Ingredients",
-    description: "Sustainably sourced herbs and natural ingredients for your wellness.",
-  },
-  {
-    icon: Truck,
-    title: "Fast & Safe Delivery",
-    description: "We deliver your herbal wellness products right to your doorstep.",
-  },
-  {
-    icon: ShieldCheck,
-    title: "Trusted Quality",
-    description: "Every product meets our strict quality assurance standards.",
-  },
-];
+import { useLanguage } from "@/contexts/LanguageContext";
 
 const Features = () => {
+  const { t } = useLanguage();
+  
+  const features = [
+    {
+      icon: Leaf,
+      title: t('features.herbal'),
+      description: t('features.herbalDesc'),
+    },
+    {
+      icon: Truck,
+      title: t('features.delivery'),
+      description: t('features.deliveryDesc'),
+    },
+    {
+      icon: ShieldCheck,
+      title: t('features.quality'),
+      description: t('features.qualityDesc'),
+    },
+  ];
+
   return (
     <section className="py-20 bg-muted/30">
       <div className="container mx-auto px-4">
         <div className="text-center mb-16">
           <h2 className="text-4xl md:text-5xl font-bold mb-4">
-            Why Choose Herbomark?
+            {t('features.title')}
           </h2>
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            We're committed to bringing you the finest herbal products with transparency and care
+            {t('features.subtitle')}
           </p>
         </div>
 

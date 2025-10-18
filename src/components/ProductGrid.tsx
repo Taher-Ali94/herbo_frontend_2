@@ -2,6 +2,7 @@ import { Eye, Heart, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCart } from "@/contexts/CartContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import productImage from "@/assets/product-herbs.jpg";
 
 const products = [
@@ -65,16 +66,17 @@ const products = [
 
 const ProductGrid = () => {
   const { addToCart } = useCart();
+  const { t } = useLanguage();
   
   return (
     <section className="py-20 bg-gradient-to-b from-background to-muted">
       <div className="container mx-auto px-4">
         <div className="text-center mb-12 space-y-4 animate-fade-in">
           <h2 className="text-4xl md:text-5xl font-bold text-foreground">
-            Our Herbal Collection
+            {t('products.title')}
           </h2>
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            Discover our range of premium herbal products
+            {t('products.subtitle')}
           </p>
         </div>
 
@@ -137,7 +139,7 @@ const ProductGrid = () => {
                       category: product.category,
                     })}
                   >
-                    Add to Cart
+                    {t('products.addToCart')}
                   </Button>
                 </div>
               </CardContent>
