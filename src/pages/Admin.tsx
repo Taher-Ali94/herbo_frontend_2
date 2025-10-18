@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { auth } from "@/lib/firebaseClient";
+import { onAuthStateChanged } from "firebase/auth";
+import { collection, addDoc, updateDoc, deleteDoc, doc, getDocs, query, orderBy } from "firebase/firestore";
+import { db } from "@/lib/firebaseClient";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,55 +56,67 @@ const Admin = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    checkAdminAccess();
-    fetchProducts();
-  }, []);
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        navigate('/auth');
+        return;
+      }
+      
+      // Admin check - customize this based on your needs
+      // Option 1: Email-based admin (recommended for now)
+      const adminEmails = [
+        'paragbhat2007@gmail.com',
+        'parag@herbomark.com',
+        // Add your email here
+      ];
+      
+      const isAdminUser = adminEmails.includes(user.email || '') || 
+                         user.email?.includes('admin') || 
+                         user.email?.includes('herbomark');
+      
+      if (!isAdminUser) {
+        toast({
+          title: "Access Denied",
+          description: "You don't have admin privileges. Contact support if you need access.",
+          variant: "destructive",
+        });
+        navigate('/');
+        return;
+      }
+      
+      setIsAdmin(true);
+      setLoading(false);
+    });
 
-  const checkAdminAccess = async () => {
-    const { data: { session } } = await supabase.auth.getSession();
-    
-    if (!session) {
-      navigate('/auth');
-      return;
+    return () => unsubscribe();
+  }, [navigate, toast]);
+
+  useEffect(() => {
+    if (isAdmin) {
+      fetchProducts();
     }
-
-    const { data: roles } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', session.user.id)
-      .eq('role', 'admin')
-      .single();
-
-    if (!roles) {
-      toast({
-        title: "Access Denied",
-        description: "You don't have admin privileges",
-        variant: "destructive",
-      });
-      navigate('/');
-      return;
-    }
-
-    setIsAdmin(true);
-    setLoading(false);
-  };
+  }, [isAdmin]);
 
   const fetchProducts = async () => {
-    const { data, error } = await supabase
-      .from('products')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) {
+    try {
+      const productsRef = collection(db, 'products');
+      const q = query(productsRef, orderBy('createdAt', 'desc'));
+      const querySnapshot = await getDocs(q);
+      
+      const productsData = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      })) as Product[];
+      
+      setProducts(productsData);
+    } catch (error) {
+      console.error('Error fetching products:', error);
       toast({
         title: "Error",
         description: "Failed to fetch products",
         variant: "destructive",
       });
-      return;
     }
-
-    setProducts(data || []);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -114,72 +129,59 @@ const Admin = () => {
       category: formData.category,
       image_url: formData.image_url,
       stock: parseInt(formData.stock),
+      createdAt: new Date(),
     };
 
-    if (editingProduct) {
-      const { error } = await supabase
-        .from('products')
-        .update(productData)
-        .eq('id', editingProduct.id);
-
-      if (error) {
+    try {
+      if (editingProduct) {
+        // Update existing product
+        const productRef = doc(db, 'products', editingProduct.id);
+        await updateDoc(productRef, productData);
+        
         toast({
-          title: "Error",
-          description: "Failed to update product",
-          variant: "destructive",
+          title: "Success",
+          description: "Product updated successfully",
         });
-        return;
+      } else {
+        // Add new product
+        await addDoc(collection(db, 'products'), productData);
+        
+        toast({
+          title: "Success",
+          description: "Product added successfully",
+        });
       }
 
+      setIsDialogOpen(false);
+      resetForm();
+      fetchProducts();
+    } catch (error) {
+      console.error('Error saving product:', error);
       toast({
-        title: "Success",
-        description: "Product updated successfully",
-      });
-    } else {
-      const { error } = await supabase
-        .from('products')
-        .insert([productData]);
-
-      if (error) {
-        toast({
-          title: "Error",
-          description: "Failed to add product",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      toast({
-        title: "Success",
-        description: "Product added successfully",
+        title: "Error",
+        description: editingProduct ? "Failed to update product" : "Failed to add product",
+        variant: "destructive",
       });
     }
-
-    setIsDialogOpen(false);
-    resetForm();
-    fetchProducts();
   };
 
   const handleDelete = async (id: string) => {
-    const { error } = await supabase
-      .from('products')
-      .delete()
-      .eq('id', id);
-
-    if (error) {
+    try {
+      await deleteDoc(doc(db, 'products', id));
+      
+      toast({
+        title: "Success",
+        description: "Product deleted successfully",
+      });
+      fetchProducts();
+    } catch (error) {
+      console.error('Error deleting product:', error);
       toast({
         title: "Error",
         description: "Failed to delete product",
         variant: "destructive",
       });
-      return;
     }
-
-    toast({
-      title: "Success",
-      description: "Product deleted successfully",
-    });
-    fetchProducts();
   };
 
   const resetForm = () => {

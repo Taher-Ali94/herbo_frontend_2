@@ -3,6 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCart } from "@/contexts/CartContext";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useState, useEffect } from "react";
+import { collection, getDocs, query, orderBy } from "firebase/firestore";
+import { db } from "@/lib/firebaseClient";
 import productImage from "@/assets/product-herbs.jpg";
 
 const products = [
@@ -67,6 +70,82 @@ const products = [
 const ProductGrid = () => {
   const { addToCart } = useCart();
   const { t } = useLanguage();
+  const [products, setProducts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        const productsRef = collection(db, 'products');
+        const q = query(productsRef, orderBy('createdAt', 'desc'));
+        const querySnapshot = await getDocs(q);
+        
+        const productsData = querySnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }));
+        
+        setProducts(productsData);
+      } catch (error) {
+        console.error('Error fetching products:', error);
+        // Fallback to hardcoded products if Firestore fails
+        setProducts([
+          {
+            id: 1,
+            name: "Organic Herbal Tea Blend",
+            price: 299,
+            category: "Tea",
+            image_url: productImage,
+          },
+          {
+            id: 2,
+            name: "Natural Turmeric Powder",
+            price: 199,
+            category: "Spices",
+            image_url: productImage,
+          },
+          {
+            id: 3,
+            name: "Ashwagandha Extract",
+            price: 499,
+            category: "Supplements",
+            image_url: productImage,
+          },
+          {
+            id: 4,
+            name: "Moringa Leaf Powder",
+            price: 349,
+            category: "Superfoods",
+            image_url: productImage,
+          },
+        ]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProducts();
+  }, []);
+  
+  if (loading) {
+    return (
+      <section className="py-20 bg-gradient-to-b from-background to-muted">
+        <div className="container mx-auto px-4">
+          <div className="text-center mb-12 space-y-4 animate-fade-in">
+            <h2 className="text-4xl md:text-5xl font-bold text-foreground">
+              {t('products.title')}
+            </h2>
+            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
+              {t('products.subtitle')}
+            </p>
+          </div>
+          <div className="flex justify-center">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+          </div>
+        </div>
+      </section>
+    );
+  }
   
   return (
     <section className="py-20 bg-gradient-to-b from-background to-muted">
@@ -89,7 +168,7 @@ const ProductGrid = () => {
             >
               <div className="relative overflow-hidden">
                 <img
-                  src={product.image}
+                  src={product.image_url || productImage}
                   alt={product.name}
                   className="w-full h-64 object-cover transition-transform duration-500 group-hover:scale-110"
                 />
@@ -111,7 +190,7 @@ const ProductGrid = () => {
                       id: `product-${product.id}`,
                       name: product.name,
                       price: product.price,
-                      image: product.image,
+                      image: product.image_url || productImage,
                       category: product.category,
                     })}
                   >
@@ -135,7 +214,7 @@ const ProductGrid = () => {
                       id: `product-${product.id}`,
                       name: product.name,
                       price: product.price,
-                      image: product.image,
+                      image: product.image_url || productImage,
                       category: product.category,
                     })}
                   >

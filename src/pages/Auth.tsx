@@ -57,9 +57,10 @@ const Auth = () => {
       }
       navigate('/');
     } catch (error: any) {
+      console.error('Auth error:', error);
       toast({
         title: "Error",
-        description: error.message,
+        description: error.message || "Authentication failed",
         variant: "destructive",
       });
     }

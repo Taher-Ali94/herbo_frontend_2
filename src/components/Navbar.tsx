@@ -43,9 +43,18 @@ const Navbar = () => {
           full_name: user.displayName || user.email?.split('@')[0] || 'User',
           email: user.email,
         });
-        // For now, we'll set admin status based on email domain or specific emails
-        // You can customize this logic based on your needs
-        setIsAdmin(user.email?.includes('admin') || user.email?.includes('herbomark') || false);
+        // Admin check - same logic as Admin page
+        const adminEmails = [
+          'admin@herbomark.com',
+          'parag@herbomark.com',
+          // Add your email here
+        ];
+        
+        const isAdminUser = adminEmails.includes(user.email || '') || 
+                           user.email?.includes('admin') || 
+                           user.email?.includes('herbomark');
+        
+        setIsAdmin(isAdminUser);
       } else {
         setUserProfile(null);
         setIsAdmin(false);
