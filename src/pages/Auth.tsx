@@ -1,201 +1,166 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { useLanguage } from '@/contexts/LanguageContext';
-import { toast } from '@/hooks/use-toast';
-import Navbar from '@/components/Navbar';
-import { Leaf } from 'lucide-react';
-
-// 🔥 Firebase imports
-import {
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  signInWithPopup,
-  onAuthStateChanged,
-} from 'firebase/auth';
-import { auth, googleProvider } from '@/lib/firebaseClient';
+import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import Navbar from "@/components/Navbar";
+import { Leaf } from "lucide-react";
 
 const Auth = () => {
   const [isLogin, setIsLogin] = useState(true);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [fullName, setFullName] = useState("");
   const { t } = useLanguage();
+  const { toast } = useToast();
+  const navigate = useNavigate();
 
-  // 🔒 Check if user already logged in
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) {
         navigate('/');
       }
     });
-    return () => unsubscribe();
   }, [navigate]);
 
-  // ⚙️ Handle login or signup
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
 
-    try {
-      if (isLogin) {
-        await signInWithEmailAndPassword(auth, email, password);
-        toast({
-          title: 'Welcome back!',
-          description: 'Successfully logged in',
-        });
-      } else {
-        if (password !== confirmPassword) {
-          toast({
-            title: 'Error',
-            description: 'Passwords do not match',
-            variant: 'destructive',
-          });
-          return;
-        }
-        await createUserWithEmailAndPassword(auth, email, password);
-        toast({
-          title: 'Account created!',
-          description: 'You are now registered.',
-        });
-      }
-      navigate('/');
-    } catch (error: any) {
+    if (!isLogin && password !== confirmPassword) {
       toast({
-        title: 'Error',
-        description: error.message,
-        variant: 'destructive',
+        title: "Error",
+        description: "Passwords do not match",
+        variant: "destructive",
       });
-    } finally {
-      setLoading(false);
+      return;
     }
-  };
 
-  // 🧭 Handle Google Sign-In
-  const handleGoogleLogin = async () => {
-    try {
-      await signInWithPopup(auth, googleProvider);
+    if (isLogin) {
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (error) {
+        toast({
+          title: "Error",
+          description: error.message,
+          variant: "destructive",
+        });
+        return;
+      }
+
       toast({
-        title: 'Welcome!',
-        description: 'Logged in with Google successfully',
+        title: "Success",
+        description: "Logged in successfully",
       });
       navigate('/');
-    } catch (error: any) {
-      toast({
-        title: 'Error',
-        description: error.message,
-        variant: 'destructive',
+    } else {
+      const { error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/`,
+          data: {
+            full_name: fullName,
+          },
+        },
       });
+
+      if (error) {
+        toast({
+          title: "Error",
+          description: error.message,
+          variant: "destructive",
+        });
+        return;
+      }
+
+      toast({
+        title: "Success",
+        description: "Account created successfully",
+      });
+      navigate('/');
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-background to-muted">
+    <div className="min-h-screen bg-background">
       <Navbar />
       <div className="container mx-auto px-4 pt-32 pb-16">
         <div className="max-w-md mx-auto animate-fade-in">
-          <div className="text-center mb-8 space-y-4">
-            <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mx-auto animate-scale-in">
+          <div className="text-center mb-8">
+            <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4 animate-scale-in">
               <Leaf className="w-10 h-10 text-primary" />
             </div>
-            <h1 className="text-4xl font-bold text-foreground">
-              {t('auth.welcome')}
-            </h1>
+            <h1 className="text-4xl font-bold text-foreground">Herbomark</h1>
+            <p className="text-muted-foreground mt-2">{t('admin.secureLogin')}</p>
           </div>
 
-          <Card className="shadow-lg border-primary/20 animate-scale-in">
+          <Card className="glass-morphism shadow-lg animate-scale-in">
             <CardHeader>
-              <CardTitle className="text-2xl">
+              <CardTitle className="text-2xl text-center">
                 {isLogin ? t('auth.login') : t('auth.signup')}
               </CardTitle>
-              <CardDescription>
-                {isLogin ? t('auth.noAccount') : t('auth.hasAccount')}{' '}
-                <button
-                  onClick={() => setIsLogin(!isLogin)}
-                  className="text-primary font-semibold hover:underline"
-                >
-                  {isLogin
-                    ? t('auth.signupButton')
-                    : t('auth.loginButton')}
-                </button>
-              </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleAuth} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="email">{t('auth.email')}</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className="transition-all focus:scale-105"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="password">{t('auth.password')}</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    className="transition-all focus:scale-105"
-                  />
-                </div>
                 {!isLogin && (
-                  <div className="space-y-2">
-                    <Label htmlFor="confirmPassword">
-                      {t('auth.confirmPassword')}
-                    </Label>
-                    <Input
-                      id="confirmPassword"
-                      type="password"
-                      value={confirmPassword}
-                      onChange={(e) =>
-                        setConfirmPassword(e.target.value)
-                      }
-                      required
-                      className="transition-all focus:scale-105"
-                    />
-                  </div>
+                  <Input
+                    type="text"
+                    placeholder={t('auth.fullName')}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                    className="glass-morphism"
+                  />
                 )}
-                <Button
-                  type="submit"
-                  className="w-full"
-                  variant="hero"
-                  size="lg"
-                  disabled={loading}
-                >
-                  {loading
-                    ? '...'
-                    : isLogin
-                    ? t('auth.loginButton')
-                    : t('auth.signupButton')}
+                <Input
+                  type="email"
+                  placeholder={t('auth.email')}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  className="glass-morphism"
+                />
+                <Input
+                  type="password"
+                  placeholder={t('auth.password')}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  className="glass-morphism"
+                />
+                {!isLogin && (
+                  <Input
+                    type="password"
+                    placeholder={t('auth.confirmPassword')}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    className="glass-morphism"
+                  />
+                )}
+                <Button type="submit" className="w-full hover-scale" size="lg">
+                  {isLogin ? t('auth.login') : t('auth.signup')}
                 </Button>
               </form>
 
-              {/* 🌿 Google Login Button */}
-              <Button
-                type="button"
-                className="w-full mt-4"
-                variant="outline"
-                onClick={handleGoogleLogin}
-              >
-                Continue with Google
-              </Button>
+              <div className="text-center mt-4">
+                <p className="text-sm text-muted-foreground">
+                  {isLogin ? t('auth.noAccount') : t('auth.haveAccount')}{' '}
+                  <button
+                    onClick={() => setIsLogin(!isLogin)}
+                    className="text-primary font-semibold hover:underline"
+                  >
+                    {isLogin ? t('auth.signup') : t('auth.login')}
+                  </button>
+                </p>
+              </div>
             </CardContent>
           </Card>
         </div>

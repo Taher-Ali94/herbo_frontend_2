@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Search, User, ShoppingCart, Moon, Sun, Menu, X, Languages, LogOut } from "lucide-react";
+import { Search, User, ShoppingCart, Moon, Sun, Menu, X, Languages, LogOut, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "next-themes";
 import { useCart } from "@/contexts/CartContext";
@@ -18,6 +18,8 @@ const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [user, setUser] = useState<any>(null);
+  const [userProfile, setUserProfile] = useState<any>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const { theme, setTheme } = useTheme();
   const { itemCount, toggleCart } = useCart();
   const { language, setLanguage, t } = useLanguage();
@@ -32,13 +34,41 @@ const Navbar = () => {
   }, []);
 
   useEffect(() => {
+    const fetchUserData = async (userId: string) => {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .single();
+      
+      setUserProfile(profile);
+
+      const { data: roles } = await supabase
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', userId)
+        .eq('role', 'admin')
+        .single();
+
+      setIsAdmin(!!roles);
+    };
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       setUser(session?.user ?? null);
+      if (session?.user) {
+        fetchUserData(session.user.id);
+      }
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
         setUser(session?.user ?? null);
+        if (session?.user) {
+          fetchUserData(session.user.id);
+        } else {
+          setUserProfile(null);
+          setIsAdmin(false);
+        }
       }
     );
 
@@ -67,8 +97,8 @@ const Navbar = () => {
     <nav
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
         isScrolled
-          ? "bg-card/95 backdrop-blur-lg shadow-lg"
-          : "bg-transparent"
+          ? "bg-card/98 backdrop-blur-xl shadow-lg border-b border-border/50"
+          : "bg-background/80 backdrop-blur-md border-b border-border/30"
       }`}
     >
       <div className="container mx-auto px-4">
@@ -120,11 +150,22 @@ const Navbar = () => {
             {user ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="hover-scale">
+                  <Button variant="ghost" className="hover-scale gap-2">
                     <User className="h-5 w-5" />
+                    {userProfile?.full_name && (
+                      <span className="hidden md:inline text-sm">
+                        {t('nav.welcome')}, {userProfile.full_name}
+                      </span>
+                    )}
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="animate-scale-in">
+                <DropdownMenuContent align="end" className="animate-scale-in w-56 bg-popover">
+                  {isAdmin && (
+                    <DropdownMenuItem onClick={() => navigate('/admin')}>
+                      <Shield className="mr-2 h-4 w-4" />
+                      {t('nav.admin')}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onClick={handleLogout}>
                     <LogOut className="mr-2 h-4 w-4" />
                     {t('nav.logout')}

@@ -11,9 +11,10 @@ import Products from "./pages/Products";
 import Categories from "./pages/Categories";
 import Contact from "./pages/Contact";
 import Orders from "./pages/Orders";
+import NotFound from "./pages/NotFound";
 import Auth from "./pages/Auth";
 import Checkout from "./pages/Checkout";
-import NotFound from "./pages/NotFound";
+import Admin from "./pages/Admin";
 import CartDrawer from "./components/Cart/CartDrawer";
 
 const queryClient = new QueryClient();
@@ -36,7 +37,7 @@ const App = () => (
                 <Route path="/orders" element={<Orders />} />
                 <Route path="/auth" element={<Auth />} />
                 <Route path="/checkout" element={<Checkout />} />
-                {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+                <Route path="/admin" element={<Admin />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </BrowserRouter>
