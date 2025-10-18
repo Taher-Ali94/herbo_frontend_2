@@ -53,8 +53,6 @@ const Navbar = () => {
   const navLinks = [
     { name: t('nav.home'), path: "/" },
     { name: t('nav.products'), path: "/products" },
-    { name: t('nav.categories'), path: "/categories" },
-    { name: t('nav.orders'), path: "/orders" },
     { name: t('nav.contact'), path: "/contact" },
   ];
 
