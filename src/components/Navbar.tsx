@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { useTheme } from "next-themes";
 import { useCart } from "@/contexts/CartContext";
 import { useLanguage, Language } from "@/contexts/LanguageContext";
-import { supabase } from "@/integrations/supabase/client";
+import { auth } from "@/lib/firebaseClient";
+import { onAuthStateChanged, signOut } from "firebase/auth";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,50 +35,33 @@ const Navbar = () => {
   }, []);
 
   useEffect(() => {
-    const fetchUserData = async (userId: string) => {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
-      
-      setUserProfile(profile);
-
-      const { data: roles } = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', userId)
-        .eq('role', 'admin')
-        .single();
-
-      setIsAdmin(!!roles);
-    };
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchUserData(session.user.id);
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setUser(user);
+      if (user) {
+        // Set user profile from Firebase user
+        setUserProfile({
+          full_name: user.displayName || user.email?.split('@')[0] || 'User',
+          email: user.email,
+        });
+        // For now, we'll set admin status based on email domain or specific emails
+        // You can customize this logic based on your needs
+        setIsAdmin(user.email?.includes('admin') || user.email?.includes('herbomark') || false);
+      } else {
+        setUserProfile(null);
+        setIsAdmin(false);
       }
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
-        setUser(session?.user ?? null);
-        if (session?.user) {
-          fetchUserData(session.user.id);
-        } else {
-          setUserProfile(null);
-          setIsAdmin(false);
-        }
-      }
-    );
-
-    return () => subscription.unsubscribe();
+    return () => unsubscribe();
   }, []);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
-    navigate('/');
+    try {
+      await signOut(auth);
+      navigate('/');
+    } catch (error) {
+      console.error('Error signing out:', error);
+    }
   };
 
   const navLinks = [
