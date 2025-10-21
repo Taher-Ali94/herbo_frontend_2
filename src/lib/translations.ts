@@ -10,20 +10,6 @@ export const translations = {
       admin: 'Admin Dashboard',
       welcome: 'Welcome',
     },
-    hero: {
-      title: 'Nourish Naturally with Herbomark',
-      subtitle: 'Explore herbal food products crafted for health and purity.',
-      shopNow: 'Shop Now',
-      learnMore: 'Learn More',
-    },
-    features: {
-      herbal: '100% Herbal Ingredients',
-      herbalDesc: 'Sustainably sourced herbs and natural ingredients.',
-      delivery: 'Fast & Safe Delivery',
-      deliveryDesc: 'We deliver your herbal wellness at your doorstep.',
-      quality: 'Trusted Quality',
-      qualityDesc: 'Every product meets our strict quality assurance.',
-    },
     cart: {
       title: 'Shopping Cart',
       empty: 'Your cart is empty',
@@ -174,20 +160,6 @@ export const translations = {
       logout: 'लॉग आउट',
       admin: 'एडमिन डैशबोर्ड',
       welcome: 'स्वागत है',
-    },
-    hero: {
-      title: 'हर्बोमार्क के साथ प्राकृतिक रूप से पोषण करें',
-      subtitle: 'स्वास्थ्य और शुद्धता के लिए तैयार हर्बल खाद्य उत्पादों का अन्वेषण करें।',
-      shopNow: 'अभी खरीदें',
-      learnMore: 'और जानें',
-    },
-    features: {
-      herbal: '100% हर्बल सामग्री',
-      herbalDesc: 'स्थायी रूप से प्राप्त जड़ी-बूटियाँ और प्राकृतिक सामग्री।',
-      delivery: 'तेज़ और सुरक्षित डिलीवरी',
-      deliveryDesc: 'हम आपके घर तक हर्बल वेलनेस पहुंचाते हैं।',
-      quality: 'विश्वसनीय गुणवत्ता',
-      qualityDesc: 'हर उत्पाद हमारे कड़े गुणवत्ता मानकों को पूरा करता है।',
     },
     cart: {
       title: 'शॉपिंग कार्ट',

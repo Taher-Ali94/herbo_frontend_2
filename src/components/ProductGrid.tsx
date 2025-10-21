@@ -4,9 +4,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useCart } from "@/contexts/CartContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useState, useEffect } from "react";
-import { collection, getDocs, query, orderBy } from "firebase/firestore";
-import { db } from "@/lib/firebaseClient";
+import { ProductService } from "@/lib/api";
 import productImage from "@/assets/product-herbs.jpg";
+import { useNavigate } from "react-router-dom";
 
 const products = [
   {
@@ -67,52 +67,62 @@ const products = [
   },
 ];
 
+type ProductCard = { id: string; name: string; price: number; category: string; image_url: string };
+
 const ProductGrid = () => {
   const { addToCart } = useCart();
   const { t } = useLanguage();
-  const [products, setProducts] = useState<any[]>([]);
+  const navigate = useNavigate();
+  const [products, setProducts] = useState<ProductCard[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchProducts = async () => {
       try {
-        const productsRef = collection(db, 'products');
-        const q = query(productsRef, orderBy('createdAt', 'desc'));
-        const querySnapshot = await getDocs(q);
-        
-        const productsData = querySnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        }));
-        
+        const res = await ProductService.all();
+        const list = (res?.products || res || []) as unknown[];
+        const productsData: ProductCard[] = list.map((p) => {
+          const r = p as Record<string, unknown>;
+          const id = String((r as Record<string, unknown>)['_id'] ?? r['id'] ?? '');
+          const name = String(r['title'] ?? r['name'] ?? 'Product');
+          const price = Number(r['price'] ?? 0);
+          const category = String(r['category'] ?? 'General');
+          const img = (r['imgSrc'] ?? r['image'] ?? r['image_url']) as string | undefined;
+          return { id, name, price, category, image_url: img || (productImage as unknown as string) };
+        });
         setProducts(productsData);
-      } catch (error) {
+      } catch (error: unknown) {
         console.error('Error fetching products:', error);
-        // Fallback to hardcoded products if Firestore fails
+        const message = (error && typeof error === 'object' && 'message' in error)
+          ? String((error as { message?: unknown }).message)
+          : 'Failed to fetch products. Showing sample items.';
+        setErrorMsg(message);
+        // Fallback to hardcoded products if API fails
         setProducts([
           {
-            id: 1,
+            id: '1',
             name: "Organic Herbal Tea Blend",
             price: 299,
             category: "Tea",
             image_url: productImage,
           },
           {
-            id: 2,
+            id: '2',
             name: "Natural Turmeric Powder",
             price: 199,
             category: "Spices",
             image_url: productImage,
           },
           {
-            id: 3,
+            id: '3',
             name: "Ashwagandha Extract",
             price: 499,
             category: "Supplements",
             image_url: productImage,
           },
           {
-            id: 4,
+            id: '4',
             name: "Moringa Leaf Powder",
             price: 349,
             category: "Superfoods",
@@ -157,6 +167,11 @@ const ProductGrid = () => {
           <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
             {t('products.subtitle')}
           </p>
+          {errorMsg && (
+            <div className="max-w-2xl mx-auto mt-4 p-3 rounded border border-red-300 bg-red-50 text-red-700 text-sm">
+              {errorMsg}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -176,7 +191,7 @@ const ProductGrid = () => {
                   {product.category}
                 </div>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center gap-2">
-                  <Button size="icon" variant="ghost" className="bg-white/90 hover:bg-white text-foreground hover-scale">
+                  <Button size="icon" variant="ghost" className="bg-white/90 hover:bg-white text-foreground hover-scale" onClick={() => navigate(`/products/${product.id}`)}>
                     <Eye className="h-4 w-4" />
                   </Button>
                   <Button size="icon" variant="ghost" className="bg-white/90 hover:bg-white text-foreground hover-scale">

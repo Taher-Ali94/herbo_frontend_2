@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Search, User, ShoppingCart, Moon, Sun, Menu, X, Languages, LogOut, Shield } from "lucide-react";
+import { Search, User, ShoppingCart, Moon, Sun, Menu, X, Languages, LogOut, Shield, Package, Users as UsersIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "next-themes";
 import { useCart } from "@/contexts/CartContext";
 import { useLanguage, Language } from "@/contexts/LanguageContext";
-import { auth } from "@/lib/firebaseClient";
-import { onAuthStateChanged, signOut } from "firebase/auth";
+import { useAuth } from "@/contexts/AuthContext";
+import { useToast } from "@/hooks/use-toast";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,16 +15,19 @@ import {
 } from "@/components/ui/dropdown-menu";
 import logo from "@/assets/herbomark-logo.jpg";
 
+type UserProfileMenu = { full_name: string; email: string };
+
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [user, setUser] = useState<any>(null);
-  const [userProfile, setUserProfile] = useState<any>(null);
+  const [userProfile, setUserProfile] = useState<UserProfileMenu | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const { theme, setTheme } = useTheme();
+  const { user: authUser, isAuthenticated, logout, isAdmin: authIsAdmin } = useAuth();
   const { itemCount, toggleCart } = useCart();
   const { language, setLanguage, t } = useLanguage();
   const navigate = useNavigate();
+  const { toast } = useToast();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -34,44 +37,40 @@ const Navbar = () => {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setUser(user);
-      if (user) {
-        // Set user profile from Firebase user
-        setUserProfile({
-          full_name: user.displayName || user.email?.split('@')[0] || 'User',
-          email: user.email,
-        });
-        // Admin check - same logic as Admin page
-        const adminEmails = [
-          'admin@herbomark.com',
-          'parag@herbomark.com',
-          // Add your email here
-        ];
-        
-        const isAdminUser = adminEmails.includes(user.email || '') || 
-                           user.email?.includes('admin') || 
-                           user.email?.includes('herbomark');
-        
-        setIsAdmin(isAdminUser);
-      } else {
-        setUserProfile(null);
-        setIsAdmin(false);
-      }
-    });
-
-    return () => unsubscribe();
-  }, []);
 
   const handleLogout = async () => {
     try {
-      await signOut(auth);
+      await logout();
       navigate('/');
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Error signing out:', error);
+      const message = (error && typeof error === 'object' && 'message' in error)
+        ? String((error as { message?: unknown }).message)
+        : 'An unexpected error occurred during logout';
+      toast({
+        title: 'Logout failed',
+        description: message,
+        variant: 'destructive',
+      });
     }
   };
+
+  useEffect(() => {
+    if (authUser) {
+      const fullName = (authUser?.name as string | undefined)
+        || (authUser?.username as string | undefined)
+        || (typeof authUser?.email === 'string' ? authUser.email.split('@')[0] : undefined)
+        || 'User';
+      const email = (authUser?.email as string | undefined)
+        || (authUser?.username as string | undefined)
+        || '';
+      setUserProfile({ full_name: fullName, email });
+      setIsAdmin(!!authIsAdmin);
+    } else {
+      setUserProfile(null);
+      setIsAdmin(false);
+    }
+  }, [authUser, authIsAdmin]);
 
   const navLinks = [
     { name: t('nav.home'), path: "/" },
@@ -140,7 +139,7 @@ const Navbar = () => {
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {user ? (
+            {isAuthenticated ? (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" className="hover-scale gap-2">
@@ -153,11 +152,25 @@ const Navbar = () => {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="animate-scale-in w-56 bg-popover">
+                  <DropdownMenuItem onClick={() => navigate('/orders')}>
+                    <Package className="mr-2 h-4 w-4" />
+                    My Orders
+                  </DropdownMenuItem>
                   {isAdmin && (
-                    <DropdownMenuItem onClick={() => navigate('/admin')}>
-                      <Shield className="mr-2 h-4 w-4" />
-                      {t('nav.admin')}
-                    </DropdownMenuItem>
+                    <>
+                      <DropdownMenuItem onClick={() => navigate('/admin')}>
+                        <Shield className="mr-2 h-4 w-4" />
+                        {t('nav.admin')}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => navigate('/admin/orders')}>
+                        <Package className="mr-2 h-4 w-4" />
+                        Admin Orders
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => navigate('/admin/customers')}>
+                        <UsersIcon className="mr-2 h-4 w-4" />
+                        Customers
+                      </DropdownMenuItem>
+                    </>
                   )}
                   <DropdownMenuItem onClick={handleLogout}>
                     <LogOut className="mr-2 h-4 w-4" />

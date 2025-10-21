@@ -4,113 +4,98 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Package, Search, Truck, CheckCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
+import { useNavigate } from "react-router-dom";
+import { useToast } from "@/hooks/use-toast";
+import { PaymentService, PaymentRecord } from "@/lib/api";
 
 const Orders = () => {
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const [orders, setOrders] = useState<PaymentRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const init = async () => {
+      if (!isAuthenticated) {
+        toast({ title: 'Login required', description: 'Please log in to view your orders', variant: 'destructive' });
+        navigate('/auth');
+        return;
+      }
+      try {
+        const data = await PaymentService.my();
+        setOrders(Array.isArray(data) ? data : []);
+      } catch (err: unknown) {
+        console.error('Failed to load orders:', err);
+        const message = (err && typeof err === 'object' && 'message' in err)
+          ? String((err as { message?: unknown }).message)
+          : 'Failed to load orders';
+        setError(message);
+      } finally {
+        setLoading(false);
+      }
+    };
+    init();
+  }, [isAuthenticated, navigate, toast]);
+
   return (
     <div className="min-h-screen">
       <Navbar />
       <main className="pt-20">
         <div className="bg-gradient-to-r from-primary/20 to-secondary/20 py-16">
           <div className="container mx-auto px-4 text-center">
-            <h1 className="text-4xl md:text-5xl font-bold mb-4">Track Your Order</h1>
+            <h1 className="text-4xl md:text-5xl font-bold mb-4">Your Orders</h1>
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-              Enter your order ID to track your delivery status
+              View and track your recent orders
             </p>
           </div>
         </div>
 
         <section className="py-20">
           <div className="container mx-auto px-4 max-w-4xl">
-            <Card className="p-8 mb-12">
-              <h2 className="text-2xl font-semibold mb-6">Track Your Order</h2>
-              <div className="flex gap-4">
-                <Input
-                  placeholder="Enter your order ID (e.g., HBM123456)"
-                  className="flex-1"
-                />
-                <Button variant="hero" className="gap-2">
-                  <Search className="h-5 w-5" />
-                  Track
-                </Button>
+            {loading ? (
+              <div className="flex justify-center py-16">
+                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
               </div>
-            </Card>
-
-            <div className="space-y-6">
-              <h3 className="text-xl font-semibold">Order Status Timeline</h3>
-              
+            ) : error ? (
+              <Card className="p-6 bg-red-50 border-red-200 text-red-800">
+                {error}
+              </Card>
+            ) : orders.length === 0 ? (
+              <Card className="p-8 text-center">
+                <h2 className="text-xl font-semibold mb-2">No orders yet</h2>
+                <p className="text-muted-foreground mb-4">Start shopping to place your first order.</p>
+                <Button variant="hero" onClick={() => navigate('/products')}>Browse Products</Button>
+              </Card>
+            ) : (
               <div className="space-y-4">
-                <Card className="p-6">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center">
-                      <CheckCircle className="w-6 h-6 text-primary" />
+                {orders.map((o) => (
+                  <Card key={o._id || o.orderId} className="p-6">
+                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                      <div>
+                        <div className="text-sm text-muted-foreground">Order ID</div>
+                        <div className="font-semibold">{o.orderId}</div>
+                      </div>
+                      <div>
+                        <div className="text-sm text-muted-foreground">Amount</div>
+                        <div className="font-semibold">₹{(o.amount / 100).toFixed(2)}</div>
+                      </div>
+                      <div>
+                        <div className="text-sm text-muted-foreground">Status</div>
+                        <div className="font-semibold capitalize">{o.payStatus}</div>
+                      </div>
+                      <div>
+                        <div className="text-sm text-muted-foreground">Date</div>
+                        <div className="font-semibold">{o.orderDate ? new Date(o.orderDate).toLocaleString() : '-'}</div>
+                      </div>
                     </div>
-                    <div className="flex-1">
-                      <h4 className="font-semibold">Order Confirmed</h4>
-                      <p className="text-sm text-muted-foreground">
-                        Your order has been confirmed and is being prepared
-                      </p>
-                    </div>
-                    <span className="text-sm text-muted-foreground">2 days ago</span>
-                  </div>
-                </Card>
-
-                <Card className="p-6">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center">
-                      <Package className="w-6 h-6 text-primary" />
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="font-semibold">Order Packed</h4>
-                      <p className="text-sm text-muted-foreground">
-                        Your order has been carefully packed and ready to ship
-                      </p>
-                    </div>
-                    <span className="text-sm text-muted-foreground">1 day ago</span>
-                  </div>
-                </Card>
-
-                <Card className="p-6 border-primary/50">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-primary rounded-full flex items-center justify-center">
-                      <Truck className="w-6 h-6 text-primary-foreground" />
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="font-semibold">Out for Delivery</h4>
-                      <p className="text-sm text-muted-foreground">
-                        Your order is on the way and will arrive soon
-                      </p>
-                    </div>
-                    <span className="text-sm text-primary font-medium">Today</span>
-                  </div>
-                </Card>
-
-                <Card className="p-6 opacity-50">
-                  <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-muted rounded-full flex items-center justify-center">
-                      <CheckCircle className="w-6 h-6 text-muted-foreground" />
-                    </div>
-                    <div className="flex-1">
-                      <h4 className="font-semibold">Delivered</h4>
-                      <p className="text-sm text-muted-foreground">
-                        Your order has been successfully delivered
-                      </p>
-                    </div>
-                    <span className="text-sm text-muted-foreground">Pending</span>
-                  </div>
-                </Card>
+                  </Card>
+                ))}
               </div>
-            </div>
-
-            <Card className="p-6 mt-8 bg-primary/5">
-              <h3 className="font-semibold mb-2">Need Help?</h3>
-              <p className="text-muted-foreground">
-                If you have any questions about your order, please{" "}
-                <a href="/contact" className="text-primary hover:underline">
-                  contact our support team
-                </a>
-                .
-              </p>
-            </Card>
+            )}
           </div>
         </section>
       </main>

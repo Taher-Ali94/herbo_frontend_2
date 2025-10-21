@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { auth, googleProvider } from "@/lib/firebaseClient";
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, onAuthStateChanged } from "firebase/auth";
+import { useAuth } from "@/contexts/AuthContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,18 +15,18 @@ const Auth = () => {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const { t } = useLanguage();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const { isAuthenticated, register: registerUser, login: loginUser } = useAuth();
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        navigate('/');
-      }
-    });
-    return () => unsubscribe();
-  }, [navigate]);
+    // Redirect if already authenticated
+    if (isAuthenticated) {
+      navigate('/');
+    }
+  }, [isAuthenticated, navigate]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,46 +40,43 @@ const Auth = () => {
       return;
     }
 
+    setIsSubmitting(true);
     try {
       if (isLogin) {
-        await signInWithEmailAndPassword(auth, email, password);
+        await loginUser(email, password);
         toast({
           title: "Success",
           description: "Logged in successfully",
         });
       } else {
-        await createUserWithEmailAndPassword(auth, email, password);
+        const name = fullName || email.split('@')[0] || 'User';
+        await registerUser(name, email, password);
         toast({
           title: "Success",
           description: "Account created successfully",
         });
       }
       navigate('/');
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Auth error:', error);
+      const message = (error && typeof error === 'object' && 'message' in error)
+        ? String((error as { message?: unknown }).message)
+        : 'Authentication failed';
       toast({
         title: "Error",
-        description: error.message || "Authentication failed",
+        description: message,
         variant: "destructive",
       });
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleGoogleLogin = async () => {
-    try {
-      await signInWithPopup(auth, googleProvider);
-      toast({
-        title: "Success",
-        description: "Logged in with Google successfully",
-      });
-      navigate('/');
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: error.message,
-        variant: "destructive",
-      });
-    }
+    toast({
+      title: "Not supported",
+      description: "Google login is not available. Please use email and password.",
+    });
   };
 
   return (
@@ -140,8 +136,8 @@ const Auth = () => {
                     className="glass-morphism"
                   />
                 )}
-                <Button type="submit" className="w-full hover-scale" size="lg">
-                  {isLogin ? t('auth.login') : t('auth.signup')}
+                <Button type="submit" className="w-full hover-scale" size="lg" disabled={isSubmitting}>
+                  {isSubmitting ? 'Please wait...' : (isLogin ? t('auth.login') : t('auth.signup'))}
                 </Button>
               </form>
 

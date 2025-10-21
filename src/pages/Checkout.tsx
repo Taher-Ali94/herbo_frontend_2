@@ -12,12 +12,21 @@ import { toast } from '@/hooks/use-toast';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { CreditCard, Truck, Wallet } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { PaymentService } from '@/lib/api';
+
+type RazorpayCtor = new (options: Record<string, unknown>) => {
+  on: (event: string, handler: (resp: unknown) => void) => void;
+  open: () => void;
+};
 
 const Checkout = () => {
   const { items, total, clearCart } = useCart();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
   const [paymentMethod, setPaymentMethod] = useState('cod');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -32,9 +41,19 @@ const Checkout = () => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handlePlaceOrder = (e: React.FormEvent) => {
+  const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
+    if (!isAuthenticated) {
+      toast({
+        title: 'Login required',
+        description: 'Please log in to place an order',
+        variant: 'destructive',
+      });
+      navigate('/auth');
+      return;
+    }
+
     if (items.length === 0) {
       toast({
         title: 'Cart is empty',
@@ -44,12 +63,102 @@ const Checkout = () => {
       return;
     }
 
-    toast({
-      title: 'Order placed successfully!',
-      description: `Your order of ₹${total.toFixed(2)} has been confirmed`,
-    });
-    clearCart();
-    navigate('/orders');
+    setIsSubmitting(true);
+    try {
+      const amountPaise = Math.max(1, Math.round(total * 100));
+      const cartItems = items.map(i => ({ id: i.id, name: i.name, price: i.price, quantity: i.quantity, image: i.image, category: i.category }));
+      const userShipping = { ...formData, paymentMethod };
+
+      if (paymentMethod === 'cod') {
+        // Create COD order record on backend
+        const res = await PaymentService.cod({ amount: amountPaise, orderItems: cartItems, userShipping });
+        toast({
+          title: 'Order placed (COD)',
+          description: `Order ID: ${res?.order?.orderId || res?.orderId || 'N/A'} — we will contact you for delivery`,
+        });
+        clearCart();
+        navigate('/orders');
+        return;
+      }
+
+      // Online payment path (Razorpay)
+      const loadRazorpay = () => new Promise<void>((resolve, reject) => {
+        const W = window as unknown as { Razorpay?: RazorpayCtor };
+        if (W.Razorpay) return resolve();
+        const script = document.createElement('script');
+        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error('Failed to load Razorpay'));
+        document.body.appendChild(script);
+      });
+
+      await loadRazorpay();
+      const key = await PaymentService.key();
+      const order = await PaymentService.checkout({ amount: amountPaise, cartItems, userShipping });
+
+      const options: Record<string, unknown> = {
+        key,
+        amount: order.amount,
+        currency: 'INR',
+        order_id: order.orderId,
+        name: 'Herbomark',
+        description: 'Order payment',
+        handler: async (response: unknown) => {
+          try {
+            const resp = (response ?? {}) as Record<string, unknown>;
+            const paymentId = typeof resp['razorpay_payment_id'] === 'string' ? (resp['razorpay_payment_id'] as string) : '';
+            const signature = typeof resp['razorpay_signature'] === 'string' ? (resp['razorpay_signature'] as string) : '';
+            await PaymentService.verify({
+              orderId: order.orderId,
+              paymentId,
+              signature,
+              amount: order.amount,
+              orderItems: cartItems,
+              userShipping,
+            });
+            toast({ title: 'Payment successful', description: `Order ID: ${order.orderId}` });
+            clearCart();
+            navigate('/orders');
+          } catch (err: unknown) {
+            console.error('Payment verification failed:', err);
+            const message = (err && typeof err === 'object' && 'message' in err)
+              ? String((err as { message?: unknown }).message)
+              : 'Please contact support';
+            toast({ title: 'Payment verification failed', description: message, variant: 'destructive' });
+          }
+        },
+        prefill: {
+          name: formData.fullName,
+          contact: formData.phone,
+        },
+        theme: {
+          color: '#16a34a',
+        },
+      };
+
+      const W = window as unknown as { Razorpay?: RazorpayCtor };
+      const RZP = (W.Razorpay as RazorpayCtor);
+      const rzp = new RZP(options);
+      rzp.on('payment.failed', (resp: unknown) => {
+        const desc = (resp && typeof resp === 'object' && 'error' in resp && typeof (resp as any).error?.description === 'string')
+          ? (resp as any).error.description
+          : 'Payment was not completed';
+        toast({ title: 'Payment failed', description: desc, variant: 'destructive' });
+      });
+      rzp.open();
+    } catch (error: unknown) {
+      console.error('Checkout error:', error);
+      const message = (error && typeof error === 'object' && 'message' in error)
+        ? String((error as { message?: unknown }).message)
+        : 'Unable to initiate checkout';
+      toast({
+        title: 'Checkout failed',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (items.length === 0) {
@@ -221,8 +330,9 @@ const Checkout = () => {
                   className="w-full"
                   variant="hero"
                   size="lg"
+                  disabled={isSubmitting}
                 >
-                  {t('checkout.placeOrder')}
+                  {isSubmitting ? 'Placing order...' : t('checkout.placeOrder')}
                 </Button>
               </CardContent>
             </Card>

@@ -1,17 +1,14 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { auth, storage } from "@/lib/firebaseClient";
-import { onAuthStateChanged } from "firebase/auth";
-import { collection, addDoc, updateDoc, deleteDoc, doc, getDocs, query, orderBy } from "firebase/firestore";
-import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
-import { db } from "@/lib/firebaseClient";
+import { useAuth } from "@/contexts/AuthContext";
+import { ProductService } from "@/lib/api";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Edit, Trash2, BarChart3, Package, Upload, X } from "lucide-react";
+import { Plus, Edit, Trash2, BarChart3, Package } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -52,48 +49,34 @@ const Admin = () => {
     image_url: "",
     stock: "",
   });
+  const [uploading, setUploading] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>("");
-  const [uploading, setUploading] = useState(false);
   const { t } = useLanguage();
   const { toast } = useToast();
   const navigate = useNavigate();
+  const authCtx = useAuth();
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (!user) {
-        navigate('/auth');
-        return;
-      }
-      
-      // Admin check - customize this based on your needs
-      // Option 1: Email-based admin (recommended for now)
-      const adminEmails = [
-        'paragbhat2007@gmail.com',
-        'parag@herbomark.com',
-        // Add your email here
-      ];
-      
-      const isAdminUser = adminEmails.includes(user.email || '') || 
-                         user.email?.includes('admin') || 
-                         user.email?.includes('herbomark');
-      
-      if (!isAdminUser) {
-        toast({
-          title: "Access Denied",
-          description: "You don't have admin privileges. Contact support if you need access.",
-          variant: "destructive",
-        });
-        navigate('/');
-        return;
-      }
-      
-      setIsAdmin(true);
-      setLoading(false);
-    });
+    const { isAuthenticated, isAdmin: authIsAdmin } = authCtx;
+    if (!isAuthenticated) {
+      navigate('/auth');
+      return;
+    }
 
-    return () => unsubscribe();
-  }, [navigate, toast]);
+    if (!authIsAdmin) {
+      toast({
+        title: "Access Denied",
+        description: "You don't have admin privileges. Contact support if you need access.",
+        variant: "destructive",
+      });
+      navigate('/');
+      return;
+    }
+
+    setIsAdmin(true);
+    setLoading(false);
+  }, [navigate, toast, authCtx]);
 
   useEffect(() => {
     if (isAdmin) {
@@ -103,80 +86,68 @@ const Admin = () => {
 
   const fetchProducts = async () => {
     try {
-      const productsRef = collection(db, 'products');
-      const q = query(productsRef, orderBy('createdAt', 'desc'));
-      const querySnapshot = await getDocs(q);
-      
-      const productsData = querySnapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as Product[];
-      
+      const res = await ProductService.all();
+      const list = (res?.products || res || []) as unknown[];
+      const productsData = list.map((p) => {
+        const r = p as Record<string, unknown>;
+        return {
+          id: String((r as Record<string, unknown>)['_id'] ?? r['id'] ?? ''),
+          name: String(r['title'] ?? ''),
+          description: String(r['description'] ?? ''),
+          price: Number(r['price'] ?? 0),
+          category: String(r['category'] ?? ''),
+          image_url: String((r['imgSrc'] ?? '') as string),
+          stock: Number(r['qty'] ?? 0),
+        } as Product;
+      }) as Product[];
       setProducts(productsData);
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Error fetching products:', error);
+      const message = (error && typeof error === 'object' && 'message' in error)
+        ? String((error as { message?: unknown }).message)
+        : 'Failed to fetch products';
       toast({
         title: "Error",
-        description: "Failed to fetch products",
+        description: `Failed to fetch products${message ? `: ${message}` : ''}`,
         variant: "destructive",
       });
     }
   };
 
-  const uploadImage = async (file: File): Promise<string> => {
-    const imageRef = ref(storage, `products/${Date.now()}_${file.name}`);
-    const snapshot = await uploadBytes(imageRef, file);
-    const downloadURL = await getDownloadURL(snapshot.ref);
-    return downloadURL;
-  };
-
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setImageFile(file);
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        setImagePreview(e.target?.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setUploading(true);
 
     try {
-      let imageUrl = formData.image_url;
-
-      // Upload image if a new file is selected
-      if (imageFile) {
-        imageUrl = await uploadImage(imageFile);
+      const priceNum = parseFloat(formData.price);
+      const stockNum = parseInt(formData.stock);
+      if (isNaN(priceNum) || priceNum < 0 || isNaN(stockNum) || stockNum < 0) {
+        toast({
+          title: 'Invalid input',
+          description: 'Please enter valid non-negative numbers for price and stock.',
+          variant: 'destructive',
+        });
+        return;
       }
 
-      const productData = {
-        name: formData.name,
-        description: formData.description,
-        price: parseFloat(formData.price),
-        category: formData.category,
-        image_url: imageUrl,
-        stock: parseInt(formData.stock),
-        createdAt: new Date(),
+      const payload = {
+        title: formData.name.trim(),
+        description: formData.description.trim(),
+        price: priceNum,
+        category: formData.category.trim(),
+        imgSrc: formData.image_url.trim(),
+        qty: stockNum,
       };
 
       if (editingProduct) {
-        // Update existing product
-        const productRef = doc(db, 'products', editingProduct.id);
-        await updateDoc(productRef, productData);
-        
+        await ProductService.update(editingProduct.id, payload);
         toast({
           title: "Success",
           description: "Product updated successfully",
         });
       } else {
-        // Add new product
-        await addDoc(collection(db, 'products'), productData);
-        
+        await ProductService.create(payload);
         toast({
           title: "Success",
           description: "Product added successfully",
@@ -186,11 +157,14 @@ const Admin = () => {
       setIsDialogOpen(false);
       resetForm();
       fetchProducts();
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Error saving product:', error);
+      const message = (error && typeof error === 'object' && 'message' in error)
+        ? String((error as { message?: unknown }).message)
+        : '';
       toast({
         title: "Error",
-        description: editingProduct ? "Failed to update product" : "Failed to add product",
+        description: (editingProduct ? "Failed to update product" : "Failed to add product") + (message ? `: ${message}` : ''),
         variant: "destructive",
       });
     } finally {
@@ -200,18 +174,22 @@ const Admin = () => {
 
   const handleDelete = async (id: string) => {
     try {
-      await deleteDoc(doc(db, 'products', id));
-      
+      const confirmed = window.confirm('Are you sure you want to delete this product? This action cannot be undone.');
+      if (!confirmed) return;
+      await ProductService.remove(id);
       toast({
         title: "Success",
         description: "Product deleted successfully",
       });
       fetchProducts();
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Error deleting product:', error);
+      const message = (error && typeof error === 'object' && 'message' in error)
+        ? String((error as { message?: unknown }).message)
+        : '';
       toast({
         title: "Error",
-        description: "Failed to delete product",
+        description: message ? `Failed to delete product: ${message}` : "Failed to delete product",
         variant: "destructive",
       });
     }
@@ -367,60 +345,19 @@ const Admin = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-sm font-medium">Product Image</label>
-                    <div className="space-y-4">
-                      {/* Image Upload */}
-                      <div className="flex items-center space-x-4">
-                        <Input
-                          type="file"
-                          accept="image/*"
-                          onChange={handleImageChange}
-                          className="flex-1"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setImageFile(null);
-                            setImagePreview("");
-                          }}
-                          disabled={!imageFile}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </div>
-                      
-                      {/* Image Preview */}
-                      {imagePreview && (
-                        <div className="relative w-32 h-32 border rounded-lg overflow-hidden">
-                          <img
-                            src={imagePreview}
-                            alt="Preview"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      )}
-                      
-                      {/* Fallback URL Input */}
-                      <div>
-                        <label className="text-sm font-medium text-muted-foreground">
-                          Or enter image URL
-                        </label>
-                        <Input
-                          value={formData.image_url}
-                          onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
-                          placeholder="https://example.com/image.jpg"
-                        />
-                      </div>
-                    </div>
+                    <label className="text-sm font-medium">Product Image URL</label>
+                    <Input
+                      value={formData.image_url}
+                      onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
+                      placeholder="https://example.com/image.jpg"
+                    />
                   </div>
                   <div className="flex gap-2">
                     <Button type="submit" className="flex-1" disabled={uploading}>
                       {uploading ? (
                         <>
                           <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                          {imageFile ? "Uploading..." : "Saving..."}
+                          Saving...
                         </>
                       ) : (
                         t('admin.save')
