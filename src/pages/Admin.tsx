@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { auth } from "@/lib/firebaseClient";
+import { auth, storage } from "@/lib/firebaseClient";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, addDoc, updateDoc, deleteDoc, doc, getDocs, query, orderBy } from "firebase/firestore";
+import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { db } from "@/lib/firebaseClient";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Edit, Trash2, BarChart3, Package } from "lucide-react";
+import { Plus, Edit, Trash2, BarChart3, Package, Upload, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -51,6 +52,9 @@ const Admin = () => {
     image_url: "",
     stock: "",
   });
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string>("");
+  const [uploading, setUploading] = useState(false);
   const { t } = useLanguage();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -119,20 +123,47 @@ const Admin = () => {
     }
   };
 
+  const uploadImage = async (file: File): Promise<string> => {
+    const imageRef = ref(storage, `products/${Date.now()}_${file.name}`);
+    const snapshot = await uploadBytes(imageRef, file);
+    const downloadURL = await getDownloadURL(snapshot.ref);
+    return downloadURL;
+  };
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setImageFile(file);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setImagePreview(e.target?.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    const productData = {
-      name: formData.name,
-      description: formData.description,
-      price: parseFloat(formData.price),
-      category: formData.category,
-      image_url: formData.image_url,
-      stock: parseInt(formData.stock),
-      createdAt: new Date(),
-    };
+    setUploading(true);
 
     try {
+      let imageUrl = formData.image_url;
+
+      // Upload image if a new file is selected
+      if (imageFile) {
+        imageUrl = await uploadImage(imageFile);
+      }
+
+      const productData = {
+        name: formData.name,
+        description: formData.description,
+        price: parseFloat(formData.price),
+        category: formData.category,
+        image_url: imageUrl,
+        stock: parseInt(formData.stock),
+        createdAt: new Date(),
+      };
+
       if (editingProduct) {
         // Update existing product
         const productRef = doc(db, 'products', editingProduct.id);
@@ -162,6 +193,8 @@ const Admin = () => {
         description: editingProduct ? "Failed to update product" : "Failed to add product",
         variant: "destructive",
       });
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -193,6 +226,8 @@ const Admin = () => {
       image_url: "",
       stock: "",
     });
+    setImageFile(null);
+    setImagePreview("");
     setEditingProduct(null);
   };
 
@@ -206,6 +241,8 @@ const Admin = () => {
       image_url: product.image_url,
       stock: product.stock.toString(),
     });
+    setImagePreview(product.image_url);
+    setImageFile(null);
     setIsDialogOpen(true);
   };
 
@@ -330,16 +367,64 @@ const Admin = () => {
                     />
                   </div>
                   <div>
-                    <label className="text-sm font-medium">{t('admin.imageUrl')}</label>
-                    <Input
-                      value={formData.image_url}
-                      onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
-                      required
-                    />
+                    <label className="text-sm font-medium">Product Image</label>
+                    <div className="space-y-4">
+                      {/* Image Upload */}
+                      <div className="flex items-center space-x-4">
+                        <Input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleImageChange}
+                          className="flex-1"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setImageFile(null);
+                            setImagePreview("");
+                          }}
+                          disabled={!imageFile}
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                      
+                      {/* Image Preview */}
+                      {imagePreview && (
+                        <div className="relative w-32 h-32 border rounded-lg overflow-hidden">
+                          <img
+                            src={imagePreview}
+                            alt="Preview"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
+                      
+                      {/* Fallback URL Input */}
+                      <div>
+                        <label className="text-sm font-medium text-muted-foreground">
+                          Or enter image URL
+                        </label>
+                        <Input
+                          value={formData.image_url}
+                          onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
+                          placeholder="https://example.com/image.jpg"
+                        />
+                      </div>
+                    </div>
                   </div>
                   <div className="flex gap-2">
-                    <Button type="submit" className="flex-1">
-                      {t('admin.save')}
+                    <Button type="submit" className="flex-1" disabled={uploading}>
+                      {uploading ? (
+                        <>
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                          {imageFile ? "Uploading..." : "Saving..."}
+                        </>
+                      ) : (
+                        t('admin.save')
+                      )}
                     </Button>
                     <Button
                       type="button"
