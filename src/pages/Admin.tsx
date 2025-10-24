@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
-import { ProductService } from "@/lib/api";
+import { ProductService, Product } from "@/lib/api";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,16 +25,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-interface Product {
-  id: string;
-  name: string;
-  description: string;
-  price: number;
-  category: string;
-  image_url: string;
-  stock: number;
-}
-
 const Admin = () => {
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -42,16 +32,14 @@ const Admin = () => {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [formData, setFormData] = useState({
-    name: "",
+    title: "",
     description: "",
     price: "",
     category: "",
-    image_url: "",
-    stock: "",
+    imgSrc: "",
+    qty: "",
   });
   const [uploading, setUploading] = useState(false);
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string>("");
   const { t } = useLanguage();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -86,29 +74,13 @@ const Admin = () => {
 
   const fetchProducts = async () => {
     try {
-      const res = await ProductService.all();
-      const list = (res?.products || res || []) as unknown[];
-      const productsData = list.map((p) => {
-        const r = p as Record<string, unknown>;
-        return {
-          id: String((r as Record<string, unknown>)['_id'] ?? r['id'] ?? ''),
-          name: String(r['title'] ?? ''),
-          description: String(r['description'] ?? ''),
-          price: Number(r['price'] ?? 0),
-          category: String(r['category'] ?? ''),
-          image_url: String((r['imgSrc'] ?? '') as string),
-          stock: Number(r['qty'] ?? 0),
-        } as Product;
-      }) as Product[];
-      setProducts(productsData);
-    } catch (error: unknown) {
+      const data = await ProductService.all();
+      setProducts(Array.isArray(data) ? data : []);
+    } catch (error) {
       console.error('Error fetching products:', error);
-      const message = (error && typeof error === 'object' && 'message' in error)
-        ? String((error as { message?: unknown }).message)
-        : 'Failed to fetch products';
       toast({
         title: "Error",
-        description: `Failed to fetch products${message ? `: ${message}` : ''}`,
+        description: "Failed to fetch products",
         variant: "destructive",
       });
     }
@@ -121,27 +93,28 @@ const Admin = () => {
 
     try {
       const priceNum = parseFloat(formData.price);
-      const stockNum = parseInt(formData.stock);
-      if (isNaN(priceNum) || priceNum < 0 || isNaN(stockNum) || stockNum < 0) {
+      const qtyNum = parseInt(formData.qty);
+
+      if (isNaN(priceNum) || priceNum < 0 || isNaN(qtyNum) || qtyNum < 0) {
         toast({
           title: 'Invalid input',
-          description: 'Please enter valid non-negative numbers for price and stock.',
+          description: 'Please enter valid non-negative numbers for price and quantity.',
           variant: 'destructive',
         });
         return;
       }
 
       const payload = {
-        title: formData.name.trim(),
+        title: formData.title.trim(),
         description: formData.description.trim(),
         price: priceNum,
         category: formData.category.trim(),
-        imgSrc: formData.image_url.trim(),
-        qty: stockNum,
+        imgSrc: formData.imgSrc.trim(),
+        qty: qtyNum,
       };
 
       if (editingProduct) {
-        await ProductService.update(editingProduct.id, payload);
+        await ProductService.update(editingProduct._id, payload);
         toast({
           title: "Success",
           description: "Product updated successfully",
@@ -157,14 +130,11 @@ const Admin = () => {
       setIsDialogOpen(false);
       resetForm();
       fetchProducts();
-    } catch (error: unknown) {
+    } catch (error) {
       console.error('Error saving product:', error);
-      const message = (error && typeof error === 'object' && 'message' in error)
-        ? String((error as { message?: unknown }).message)
-        : '';
       toast({
         title: "Error",
-        description: (editingProduct ? "Failed to update product" : "Failed to add product") + (message ? `: ${message}` : ''),
+        description: editingProduct ? "Failed to update product" : "Failed to add product",
         variant: "destructive",
       });
     } finally {
@@ -182,14 +152,11 @@ const Admin = () => {
         description: "Product deleted successfully",
       });
       fetchProducts();
-    } catch (error: unknown) {
+    } catch (error) {
       console.error('Error deleting product:', error);
-      const message = (error && typeof error === 'object' && 'message' in error)
-        ? String((error as { message?: unknown }).message)
-        : '';
       toast({
         title: "Error",
-        description: message ? `Failed to delete product: ${message}` : "Failed to delete product",
+        description: "Failed to delete product",
         variant: "destructive",
       });
     }
@@ -197,30 +164,26 @@ const Admin = () => {
 
   const resetForm = () => {
     setFormData({
-      name: "",
+      title: "",
       description: "",
       price: "",
       category: "",
-      image_url: "",
-      stock: "",
+      imgSrc: "",
+      qty: "",
     });
-    setImageFile(null);
-    setImagePreview("");
     setEditingProduct(null);
   };
 
   const openEditDialog = (product: Product) => {
     setEditingProduct(product);
     setFormData({
-      name: product.name,
-      description: product.description,
+      title: product.title,
+      description: product.description || "",
       price: product.price.toString(),
       category: product.category,
-      image_url: product.image_url,
-      stock: product.stock.toString(),
+      imgSrc: product.imgSrc || "",
+      qty: product.qty?.toString() || "0",
     });
-    setImagePreview(product.image_url);
-    setImageFile(null);
     setIsDialogOpen(true);
   };
 
@@ -234,7 +197,7 @@ const Admin = () => {
 
   if (!isAdmin) return null;
 
-  const totalRevenue = products.reduce((sum, p) => sum + (p.price * p.stock), 0);
+  const totalRevenue = products.reduce((sum, p) => sum + (p.price * (p.qty || 0)), 0);
 
   return (
     <div className="min-h-screen bg-background pt-24 pb-12">
@@ -302,8 +265,8 @@ const Admin = () => {
                   <div>
                     <label className="text-sm font-medium">{t('admin.name')}</label>
                     <Input
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                      value={formData.title}
+                      onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                       required
                     />
                   </div>
@@ -330,8 +293,8 @@ const Admin = () => {
                       <label className="text-sm font-medium">{t('admin.stock')}</label>
                       <Input
                         type="number"
-                        value={formData.stock}
-                        onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
+                        value={formData.qty}
+                        onChange={(e) => setFormData({ ...formData, qty: e.target.value })}
                         required
                       />
                     </div>
@@ -347,8 +310,8 @@ const Admin = () => {
                   <div>
                     <label className="text-sm font-medium">Product Image URL</label>
                     <Input
-                      value={formData.image_url}
-                      onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
+                      value={formData.imgSrc}
+                      onChange={(e) => setFormData({ ...formData, imgSrc: e.target.value })}
                       placeholder="https://example.com/image.jpg"
                     />
                   </div>
@@ -391,18 +354,18 @@ const Admin = () => {
                 </TableHeader>
                 <TableBody>
                   {products.map((product) => (
-                    <TableRow key={product.id}>
+                    <TableRow key={product._id}>
                       <TableCell>
                         <img
-                          src={product.image_url}
-                          alt={product.name}
+                          src={product.imgSrc}
+                          alt={product.title}
                           className="w-12 h-12 object-cover rounded"
                         />
                       </TableCell>
-                      <TableCell className="font-medium">{product.name}</TableCell>
+                      <TableCell className="font-medium">{product.title}</TableCell>
                       <TableCell>{product.category}</TableCell>
                       <TableCell>₹{product.price}</TableCell>
-                      <TableCell>{product.stock}</TableCell>
+                      <TableCell>{product.qty}</TableCell>
                       <TableCell>
                         <div className="flex gap-2">
                           <Button
@@ -416,7 +379,7 @@ const Admin = () => {
                           <Button
                             size="icon"
                             variant="destructive"
-                            onClick={() => handleDelete(product.id)}
+                            onClick={() => handleDelete(product._id)}
                             className="hover-scale"
                           >
                             <Trash2 className="h-4 w-4" />

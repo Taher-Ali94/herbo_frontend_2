@@ -50,7 +50,7 @@ const Auth = () => {
         });
       } else {
         const name = fullName || email.split('@')[0] || 'User';
-        await registerUser(name, email, password);
+        await registerUser(email, password);
         toast({
           title: "Success",
           description: "Account created successfully",
@@ -89,7 +89,6 @@ const Auth = () => {
               <Leaf className="w-10 h-10 text-primary" />
             </div>
             <h1 className="text-4xl font-bold text-foreground">Herbomark</h1>
-            <p className="text-muted-foreground mt-2">{t('admin.secureLogin')}</p>
           </div>
 
           <Card className="glass-morphism shadow-lg animate-scale-in">

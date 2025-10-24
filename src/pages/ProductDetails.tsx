@@ -4,7 +4,7 @@ import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { ProductService } from '@/lib/api';
+import { ProductService, Product } from '@/lib/api';
 import { useCart } from '@/contexts/CartContext';
 import productImage from '@/assets/product-herbs.jpg';
 
@@ -14,40 +14,24 @@ const ProductDetails = () => {
   const { addToCart } = useCart();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  type ProductDetail = { id: string; name: string; description: string; price: number; category: string; image_url: string; stock: number };
-  const [product, setProduct] = useState<ProductDetail | null>(null);
+  const [product, setProduct] = useState<Product | null>(null);
 
   useEffect(() => {
-    const fetch = async () => {
+    const fetchProduct = async () => {
+      if (!id) return;
+
       try {
-        const res = await ProductService.get(id || '');
-        const raw = (res?.product ?? res) as Record<string, unknown>;
-        const pid = String((raw['_id'] ?? raw['id'] ?? id ?? '').valueOf());
-        const name = String((raw['title'] ?? raw['name'] ?? 'Product') as string);
-        const description = String((raw['description'] ?? '—') as string);
-        const priceNum = Number(raw['price'] ?? 0);
-        const category = String((raw['category'] ?? 'General') as string);
-        const img = (raw['imgSrc'] ?? raw['image'] ?? raw['image_url']) as string | undefined;
-        const stockNum = Number(raw['qty'] ?? 0);
-        setProduct({
-          id: pid,
-          name,
-          description,
-          price: isNaN(priceNum) ? 0 : priceNum,
-          category,
-          image_url: img || (productImage as unknown as string),
-          stock: isNaN(stockNum) ? 0 : stockNum,
-        });
-      } catch (e: unknown) {
-        const message = (e && typeof e === 'object' && 'message' in e)
-          ? String((e as { message?: unknown }).message)
-          : 'Failed to load product';
-        setError(message);
+        const data = await ProductService.get(id);
+        setProduct(data);
+      } catch (error) {
+        console.error('Error fetching product:', error);
+        setError('Failed to load product');
       } finally {
         setLoading(false);
       }
     };
-    if (id) fetch();
+
+    fetchProduct();
   }, [id]);
 
   if (loading) {
@@ -85,11 +69,11 @@ const ProductDetails = () => {
       <main className="pt-32 container mx-auto px-4">
         <div className="grid md:grid-cols-2 gap-8">
           <Card className="overflow-hidden">
-            <img src={product.image_url} alt={product.name} className="w-full h-[400px] object-cover" />
+            <img src={product.imgSrc || productImage} alt={product.title} className="w-full h-[400px] object-cover" />
           </Card>
           <Card>
             <CardContent className="p-6 space-y-4">
-              <h1 className="text-3xl font-bold">{product.name}</h1>
+              <h1 className="text-3xl font-bold">{product.title}</h1>
               <div className="text-muted-foreground">Category: {product.category}</div>
               <div className="text-2xl font-bold text-primary">₹{product.price}</div>
               <p className="text-sm leading-relaxed">{product.description}</p>
@@ -98,10 +82,10 @@ const ProductDetails = () => {
                   variant="hero"
                   onClick={() =>
                     addToCart({
-                      id: `product-${product.id}`,
-                      name: product.name,
+                      id: product._id,
+                      name: product.title,
                       price: product.price,
-                      image: product.image_url,
+                      image: product.imgSrc || productImage,
                       category: product.category,
                     })
                   }

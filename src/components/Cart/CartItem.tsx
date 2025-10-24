@@ -1,65 +1,114 @@
-import { Minus, Plus, Trash2 } from 'lucide-react';
+import { Minus, Plus, Trash2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useCart, CartItem as CartItemType } from '@/contexts/CartContext';
-import { useLanguage } from '@/contexts/LanguageContext';
+import { useState } from 'react';
 
 interface CartItemProps {
   item: CartItemType;
 }
 
 const CartItem = ({ item }: CartItemProps) => {
-  const { updateQuantity, removeFromCart } = useCart();
-  const { t } = useLanguage();
+  const { updateQuantity, removeFromCart, isUpdating } = useCart();
+  const [localQuantity, setLocalQuantity] = useState(item.quantity);
+  const [isRemoving, setIsRemoving] = useState(false);
+
+  const handleQuantityChange = (newQuantity: number) => {
+    if (newQuantity < 1) return;
+    setLocalQuantity(newQuantity);
+    updateQuantity(item.id, newQuantity);
+  };
+
+  const handleRemove = async () => {
+    setIsRemoving(true);
+    await removeFromCart(item.id);
+    // No need to setIsRemoving(false) as component will unmount
+  };
+
+  const itemTotal = item.price * item.quantity;
 
   return (
-    <div className="flex gap-4 p-4 bg-card rounded-lg border border-border hover:border-primary/50 transition-all animate-fade-in">
-      <img
-        src={item.image}
-        alt={item.name}
-        className="w-20 h-20 object-cover rounded-md"
-      />
-      <div className="flex-1 space-y-2">
-        <div className="flex justify-between items-start">
-          <div>
-            <h4 className="font-semibold text-foreground">{item.name}</h4>
-            <p className="text-sm text-muted-foreground">{item.category}</p>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => removeFromCart(item.id)}
-            className="text-destructive hover:text-destructive hover:bg-destructive/10"
-          >
-            <Trash2 className="h-4 w-4" />
-          </Button>
+      <div
+          className={`flex gap-4 p-3 rounded-lg border bg-card transition-all duration-200 ${
+              isRemoving ? 'opacity-50 scale-95' : 'hover:shadow-md'
+          }`}
+      >
+        {/* Product Image */}
+        <div className="relative flex-shrink-0">
+          <img
+              src={item.image}
+              alt={item.name}
+              className="w-20 h-20 object-cover rounded-md"
+          />
+          {item.category && (
+              <span className="absolute -top-1 -right-1 bg-primary text-primary-foreground text-xs px-2 py-0.5 rounded-full text-[10px] font-semibold">
+            {item.category}
+          </span>
+          )}
         </div>
 
-        <div className="flex justify-between items-center">
-          <div className="flex items-center gap-2 bg-muted rounded-md">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => updateQuantity(item.id, item.quantity - 1)}
-              className="h-8 w-8"
-            >
-              <Minus className="h-3 w-3" />
-            </Button>
-            <span className="w-8 text-center font-medium">{item.quantity}</span>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => updateQuantity(item.id, item.quantity + 1)}
-              className="h-8 w-8"
-            >
-              <Plus className="h-3 w-3" />
-            </Button>
+        {/* Product Details */}
+        <div className="flex-1 flex flex-col justify-between min-w-0">
+          <div>
+            <h4 className="font-semibold text-sm text-foreground line-clamp-2 mb-1">
+              {item.name}
+            </h4>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="font-medium text-primary">₹{item.price}</span>
+              <span>×</span>
+              <span>{localQuantity}</span>
+            </div>
           </div>
-          <p className="font-bold text-primary">
-            ₹{(item.price * item.quantity).toFixed(2)}
-          </p>
+
+          {/* Quantity Controls & Remove */}
+          <div className="flex items-center justify-between mt-2">
+            {/* Quantity Adjuster */}
+            <div className="flex items-center gap-1 border rounded-md">
+              <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => handleQuantityChange(localQuantity - 1)}
+                  disabled={localQuantity <= 1 || isUpdating || isRemoving}
+              >
+                <Minus className="h-3 w-3" />
+              </Button>
+              <span className="w-8 text-center text-sm font-semibold">
+              {localQuantity}
+            </span>
+              <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => handleQuantityChange(localQuantity + 1)}
+                  disabled={localQuantity >= 99 || isUpdating || isRemoving}
+              >
+                <Plus className="h-3 w-3" />
+              </Button>
+            </div>
+
+            {/* Item Total & Remove Button */}
+            <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-primary">
+              ₹{itemTotal.toFixed(2)}
+            </span>
+              <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
+                  onClick={handleRemove}
+                  disabled={isRemoving || isUpdating}
+                  title="Remove item"
+              >
+                {isRemoving ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                    <Trash2 className="h-3 w-3" />
+                )}
+              </Button>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
   );
 };
 

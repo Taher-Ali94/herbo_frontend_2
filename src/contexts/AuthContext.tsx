@@ -1,20 +1,15 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { AuthService, authApi, TOKEN_STORAGE_KEY } from '@/lib/api';
+import { AuthService, TOKEN_STORAGE_KEY } from '@/lib/api';
 
 /**
- * AuthContext
- * Centralized JWT-based authentication for Herbomark.
- * - Persists short-lived accessToken in localStorage (key from TOKEN_STORAGE_KEY).
- * - Auto-refreshes on first load if a refresh cookie exists.
- * - Derives user and roles from the JWT payload (UserInfo.username, UserInfo.roles).
- * - Broadcasts token changes via a window CustomEvent('auth:token') so listeners can react.
+ * Simplified AuthContext for Herbomark
+ * - Manages user authentication state
+ * - Handles login/logout with JWT tokens
+ * - Auto-refreshes tokens when needed
  */
-// Types for decoding our JWT payload
-type JwtUserInfo = { username?: string; roles?: string[] | string };
-type JwtPayload = { UserInfo?: JwtUserInfo };
 
-// Minimal JWT decoder to extract roles from access token
-const decodeJwt = (token: string): JwtPayload | null => {
+// JWT token decoder
+const decodeJwt = (token: string) => {
   try {
     const base64Url = token.split('.')[1];
     const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
@@ -30,15 +25,18 @@ const decodeJwt = (token: string): JwtPayload | null => {
   }
 };
 
-const deriveFromToken = (t: string | null) => {
-  if (!t) return { user: null as UserProfile, roles: [] as string[] };
-  const decoded = decodeJwt(t);
-  const info = decoded?.UserInfo || {};
-  const rolesRaw = info?.roles ?? [];
-  const roles = Array.isArray(rolesRaw) ? rolesRaw : [rolesRaw].filter(Boolean);
-  const username = info?.username as string | undefined;
-  const user: UserProfile = username ? { username, email: username, roles } : null;
-  return { user, roles: roles.map((r) => String(r)) };
+const getUserFromToken = (token: string | null) => {
+  if (!token) return { user: null, roles: [] };
+
+  const decoded = decodeJwt(token);
+  const userInfo = decoded?.UserInfo || {};
+  const roles = Array.isArray(userInfo.roles) ? userInfo.roles : [userInfo.roles].filter(Boolean);
+  const username = userInfo.username;
+
+  return {
+    user: username ? { username, email: username, roles } : null,
+    roles: roles.map(String)
+  };
 };
 
 export type UserProfile = {
@@ -55,7 +53,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isAdmin: boolean;
   roles: string[];
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (email: string, password: string) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -69,126 +67,76 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [roles, setRoles] = useState<string[]>([]);
 
   useEffect(() => {
-    const syncFromToken = (t: string | null) => {
-      setToken(t);
-      const { user, roles } = deriveFromToken(t);
+    // Initialize from localStorage
+    const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (savedToken) {
+      const { user, roles } = getUserFromToken(savedToken);
+      setToken(savedToken);
       setUser(user);
       setRoles(roles);
-    };
-
-    const setAndBroadcastToken = (newToken: string | null) => {
-      if (newToken) {
-        try { localStorage.setItem(TOKEN_STORAGE_KEY, newToken); } catch { /* ignore */ }
-      } else {
-        try { localStorage.removeItem(TOKEN_STORAGE_KEY); } catch { /* ignore */ }
-      }
-      if (typeof window !== 'undefined') {
-        try { window.dispatchEvent(new CustomEvent('auth:token', { detail: newToken })); } catch { /* ignore */ }
-      }
-      syncFromToken(newToken);
-    };
-
-    const tryRefresh = async () => {
-      try {
-        const resp = await authApi.get('/users/refresh', { withCredentials: true });
-        const newToken = resp?.data?.accessToken as string | undefined;
-        if (newToken) {
-          try { localStorage.setItem(TOKEN_STORAGE_KEY, newToken); } catch (e) { /* ignore storage errors (quota/denied) */ }
-          syncFromToken(newToken);
-          if (typeof window !== 'undefined') {
-            try { window.dispatchEvent(new CustomEvent('auth:token', { detail: newToken })); } catch (e) { /* ignore: non-browser env or event dispatch not available */ }
-          }
-        }
-      } catch {
-        // Silent: user may not have a refresh cookie; do nothing
-      }
-    };
-
-    const t = localStorage.getItem('token');
-    if (t) {
-      syncFromToken(t);
-    } else {
-      // Attempt to get a fresh access token if refresh cookie exists
-      tryRefresh();
     }
 
-    const onToken = (e: Event) => {
-      const ce = e as CustomEvent<string | null>;
-      const newToken = ce?.detail ?? null;
+    // Listen for token changes
+    const handleTokenChange = (e: CustomEvent) => {
+      const newToken = e.detail;
       if (newToken) {
-        try { localStorage.setItem('token', newToken); } catch (err) { /* ignore storage errors (quota/denied) */ }
-        syncFromToken(newToken);
+        localStorage.setItem(TOKEN_STORAGE_KEY, newToken);
+        const { user, roles } = getUserFromToken(newToken);
+        setToken(newToken);
+        setUser(user);
+        setRoles(roles);
       } else {
-        // token cleared
-        syncFromToken(null);
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        setToken(null);
+        setUser(null);
+        setRoles([]);
       }
     };
 
-    if (typeof window !== 'undefined') {
-      window.addEventListener('auth:token', onToken as EventListener);
-    }
-    return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('auth:token', onToken as EventListener);
-      }
-    };
+    window.addEventListener('auth:token', handleTokenChange as EventListener);
+    return () => window.removeEventListener('auth:token', handleTokenChange as EventListener);
   }, []);
 
-  const register = async (name: string, email: string, password: string) => {
-    try {
-      // Use email as username for backend
-      const data = await AuthService.register(email, password);
-      const accessToken = data?.accessToken || data?.token;
-      if (!accessToken) {
-        throw new Error('No access token received from server');
-      }
-      localStorage.setItem('token', accessToken);
-      setToken(accessToken);
-      const { user, roles } = deriveFromToken(accessToken);
-      setUser(user);
-      setRoles(roles);
-    } catch (err) {
-      // Re-throw for UI to handle via toasts
-      throw (err instanceof Error ? err : new Error(String(err)));
+  const register = async (email: string, password: string) => {
+    const data = await AuthService.register(email, password);
+    const accessToken = data?.accessToken;
+    if (!accessToken) {
+      throw new Error('No access token received from server');
     }
+    localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+    const { user, roles } = getUserFromToken(accessToken);
+    setToken(accessToken);
+    setUser(user);
+    setRoles(roles);
   };
 
   const login = async (email: string, password: string) => {
-    try {
-      const data = await AuthService.login(email, password);
-      const accessToken = data?.accessToken || data?.token;
-      if (!accessToken) {
-        throw new Error('No access token received from server');
-      }
-      localStorage.setItem('token', accessToken);
-      setToken(accessToken);
-      const { user, roles } = deriveFromToken(accessToken);
-      setUser(user);
-      setRoles(roles);
-    } catch (err) {
-      throw (err instanceof Error ? err : new Error(String(err)));
+    const data = await AuthService.login(email, password);
+    const accessToken = data?.accessToken;
+    if (!accessToken) {
+      throw new Error('No access token received from server');
     }
+    localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+    const { user, roles } = getUserFromToken(accessToken);
+    setToken(accessToken);
+    setUser(user);
+    setRoles(roles);
   };
 
   const refreshProfile = async () => {
-    const t = localStorage.getItem('token');
-    const { user, roles } = deriveFromToken(t);
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    const { user, roles } = getUserFromToken(token);
     setUser(user);
     setRoles(roles);
   };
 
   const logout = async () => {
-    try {
-      await AuthService.logout();
-    } finally {
-      try { localStorage.removeItem('token'); } catch (e) { /* ignore storage errors (quota/denied) */ }
-      if (typeof window !== 'undefined') {
-        try { window.dispatchEvent(new CustomEvent('auth:token', { detail: null })); } catch (e) { /* ignore: non-browser env or event dispatch not available */ }
-      }
-      setToken(null);
-      setUser(null);
-      setRoles([]);
-    }
+    await AuthService.logout();
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.dispatchEvent(new CustomEvent('auth:token', { detail: null }));
+    setToken(null);
+    setUser(null);
+    setRoles([]);
   };
 
   const isAdmin = roles.some((r) => r.toLowerCase() === 'admin');

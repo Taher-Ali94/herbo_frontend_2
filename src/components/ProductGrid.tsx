@@ -1,4 +1,4 @@
-import { Eye, Heart, ShoppingCart } from "lucide-react";
+import { Eye, Heart, ShoppingCart, LogIn, Wifi, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCart } from "@/contexts/CartContext";
@@ -8,69 +8,16 @@ import { ProductService } from "@/lib/api";
 import productImage from "@/assets/product-herbs.jpg";
 import { useNavigate } from "react-router-dom";
 
-const products = [
-  {
-    id: 1,
-    name: "Organic Herbal Tea Blend",
-    price: 299,
-    category: "Tea",
-    image: productImage,
-  },
-  {
-    id: 2,
-    name: "Natural Turmeric Powder",
-    price: 199,
-    category: "Spices",
-    image: productImage,
-  },
-  {
-    id: 3,
-    name: "Ashwagandha Extract",
-    price: 499,
-    category: "Supplements",
-    image: productImage,
-  },
-  {
-    id: 4,
-    name: "Moringa Leaf Powder",
-    price: 349,
-    category: "Superfoods",
-    image: productImage,
-  },
-  {
-    id: 5,
-    name: "Green Tea Detox",
-    price: 399,
-    category: "Tea",
-    image: productImage,
-  },
-  {
-    id: 6,
-    name: "Herbal Immunity Booster",
-    price: 549,
-    category: "Supplements",
-    image: productImage,
-  },
-  {
-    id: 7,
-    name: "Organic Ginger Powder",
-    price: 249,
-    category: "Spices",
-    image: productImage,
-  },
-  {
-    id: 8,
-    name: "Tulsi Holy Basil Tea",
-    price: 279,
-    category: "Tea",
-    image: productImage,
-  },
-];
-
-type ProductCard = { id: string; name: string; price: number; category: string; image_url: string };
+type ProductCard = {
+  id: string;
+  name: string;
+  price: number;
+  category: string;
+  image_url: string;
+};
 
 const ProductGrid = () => {
-  const { addToCart } = useCart();
+  const { addToCart, isAuthenticated, isOnline } = useCart();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [products, setProducts] = useState<ProductCard[]>([]);
@@ -89,14 +36,20 @@ const ProductGrid = () => {
           const price = Number(r['price'] ?? 0);
           const category = String(r['category'] ?? 'General');
           const img = (r['imgSrc'] ?? r['image'] ?? r['image_url']) as string | undefined;
-          return { id, name, price, category, image_url: img || (productImage as unknown as string) };
+          return {
+            id,
+            name,
+            price,
+            category,
+            image_url: img || (productImage as unknown as string)
+          };
         });
         setProducts(productsData);
       } catch (error: unknown) {
         console.error('Error fetching products:', error);
         const message = (error && typeof error === 'object' && 'message' in error)
-          ? String((error as { message?: unknown }).message)
-          : 'Failed to fetch products. Showing sample items.';
+            ? String((error as { message?: unknown }).message)
+            : 'Failed to fetch products. Showing sample items.';
         setErrorMsg(message);
         // Fallback to hardcoded products if API fails
         setProducts([
@@ -136,9 +89,39 @@ const ProductGrid = () => {
 
     fetchProducts();
   }, []);
-  
+
+  const handleAddToCart = (product: ProductCard) => {
+    // addToCart now handles authentication check and redirect internally
+    addToCart({
+      id: product.id,
+      name: product.name,
+      price: product.price,
+      image: product.image_url || productImage,
+      category: product.category,
+    });
+  };
+
   if (loading) {
     return (
+        <section className="py-20 bg-gradient-to-b from-background to-muted">
+          <div className="container mx-auto px-4">
+            <div className="text-center mb-12 space-y-4 animate-fade-in">
+              <h2 className="text-4xl md:text-5xl font-bold text-foreground">
+                {t('products.title')}
+              </h2>
+              <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
+                {t('products.subtitle')}
+              </p>
+            </div>
+            <div className="flex justify-center">
+              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+            </div>
+          </div>
+        </section>
+    );
+  }
+
+  return (
       <section className="py-20 bg-gradient-to-b from-background to-muted">
         <div className="container mx-auto px-4">
           <div className="text-center mb-12 space-y-4 animate-fade-in">
@@ -148,100 +131,173 @@ const ProductGrid = () => {
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
               {t('products.subtitle')}
             </p>
-          </div>
-          <div className="flex justify-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-  
-  return (
-    <section className="py-20 bg-gradient-to-b from-background to-muted">
-      <div className="container mx-auto px-4">
-        <div className="text-center mb-12 space-y-4 animate-fade-in">
-          <h2 className="text-4xl md:text-5xl font-bold text-foreground">
-            {t('products.title')}
-          </h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            {t('products.subtitle')}
-          </p>
-          {errorMsg && (
-            <div className="max-w-2xl mx-auto mt-4 p-3 rounded border border-red-300 bg-red-50 text-red-700 text-sm">
-              {errorMsg}
-            </div>
-          )}
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {products.map((product, index) => (
-            <Card
-              key={index}
-              className="group overflow-hidden hover:shadow-xl transition-all duration-300 animate-fade-in border-primary/20 hover:border-primary/50"
-              style={{ animationDelay: `${index * 100}ms` }}
-            >
-              <div className="relative overflow-hidden">
-                <img
-                  src={product.image_url || productImage}
-                  alt={product.name}
-                  className="w-full h-64 object-cover transition-transform duration-500 group-hover:scale-110"
-                />
-                <div className="absolute top-2 right-2 bg-primary text-primary-foreground px-3 py-1 rounded-full text-sm font-semibold">
-                  {product.category}
+            {/* Status Messages */}
+            {errorMsg && (
+                <div className="max-w-2xl mx-auto mt-4 p-3 rounded border border-red-300 bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-400 text-sm">
+                  {errorMsg}
                 </div>
-                <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center gap-2">
-                  <Button size="icon" variant="ghost" className="bg-white/90 hover:bg-white text-foreground hover-scale" onClick={() => navigate(`/products/${product.id}`)}>
-                    <Eye className="h-4 w-4" />
-                  </Button>
-                  <Button size="icon" variant="ghost" className="bg-white/90 hover:bg-white text-foreground hover-scale">
-                    <Heart className="h-4 w-4" />
-                  </Button>
+            )}
+
+            {!isOnline && (
+                <div className="max-w-2xl mx-auto mt-4 p-3 rounded border border-orange-300 bg-orange-50 dark:bg-orange-950/20 text-orange-700 dark:text-orange-400 text-sm flex items-center justify-center gap-2">
+                  <WifiOff className="h-4 w-4" />
+                  <span>You're offline - Cart features are limited</span>
+                </div>
+            )}
+
+            {!isAuthenticated && isOnline && (
+                <div className="max-w-2xl mx-auto mt-4 p-3 rounded border border-blue-300 bg-blue-50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-400 text-sm">
+                  <div className="flex items-center justify-center gap-2 mb-2">
+                    <LogIn className="h-4 w-4" />
+                    <span className="font-semibold">Login to unlock full features</span>
+                  </div>
+                  <p className="text-xs">
+                    Create an account to add items to cart, track orders, and get personalized recommendations
+                  </p>
                   <Button
-                    size="icon"
-                    variant="ghost"
-                    className="bg-white/90 hover:bg-white text-foreground hover-scale"
-                    onClick={() => addToCart({
-                      id: `product-${product.id}`,
-                      name: product.name,
-                      price: product.price,
-                      image: product.image_url || productImage,
-                      category: product.category,
-                    })}
+                      onClick={() => navigate('/auth')}
+                      variant="outline"
+                      size="sm"
+                      className="mt-3 text-blue-700 dark:text-blue-400 border-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/40"
                   >
-                    <ShoppingCart className="h-4 w-4" />
+                    Login / Sign Up
+                  </Button>
+                </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {products.map((product, index) => (
+                <Card
+                    key={index}
+                    className="group overflow-hidden hover:shadow-xl transition-all duration-300 animate-fade-in border-primary/20 hover:border-primary/50"
+                    style={{ animationDelay: `${index * 100}ms` }}
+                >
+                  <div className="relative overflow-hidden">
+                    <img
+                        src={product.image_url || productImage}
+                        alt={product.name}
+                        className="w-full h-64 object-cover transition-transform duration-500 group-hover:scale-110"
+                    />
+                    <div className="absolute top-2 right-2 bg-primary text-primary-foreground px-3 py-1 rounded-full text-sm font-semibold">
+                      {product.category}
+                    </div>
+
+                    {/* Hover Overlay with Actions */}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center gap-2">
+                      <Button
+                          size="icon"
+                          variant="ghost"
+                          className="bg-white/90 hover:bg-white text-foreground hover-scale"
+                          onClick={() => navigate(`/products/${product.id}`)}
+                          title="View Details"
+                      >
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                      <Button
+                          size="icon"
+                          variant="ghost"
+                          className="bg-white/90 hover:bg-white text-foreground hover-scale"
+                          title="Add to Wishlist"
+                      >
+                        <Heart className="h-4 w-4" />
+                      </Button>
+                      <Button
+                          size="icon"
+                          variant="ghost"
+                          className="bg-white/90 hover:bg-white text-foreground hover-scale"
+                          onClick={() => handleAddToCart(product)}
+                          title={isAuthenticated ? "Add to Cart" : "Login to Add"}
+                      >
+                        {isAuthenticated ? (
+                            <ShoppingCart className="h-4 w-4" />
+                        ) : (
+                            <LogIn className="h-4 w-4" />
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <CardContent className="p-4 space-y-2">
+                    <h3 className="font-bold text-lg text-foreground group-hover:text-primary transition-colors line-clamp-2">
+                      {product.name}
+                    </h3>
+                    <div className="flex items-center justify-between pt-2">
+                      <span className="text-2xl font-bold text-primary">
+                        ₹{product.price}
+                      </span>
+                      <Button
+                          variant="hero"
+                          size="sm"
+                          className="hover:scale-110 transition-transform"
+                          onClick={() => handleAddToCart(product)}
+                      >
+                        {isAuthenticated ? (
+                            <>
+                              <ShoppingCart className="h-4 w-4 mr-1" />
+                              {t('products.addToCart')}
+                            </>
+                        ) : (
+                            <>
+                              <LogIn className="h-4 w-4 mr-1" />
+                              Login to Add
+                            </>
+                        )}
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+            ))}
+          </div>
+
+          {/* Additional Info for Non-Authenticated Users */}
+          {!isAuthenticated && products.length > 0 && (
+              <div className="mt-12 text-center">
+                <div className="max-w-3xl mx-auto p-6 rounded-lg border border-primary/20 bg-card">
+                  <h3 className="text-2xl font-bold mb-4">Why Create an Account?</h3>
+                  <div className="grid md:grid-cols-3 gap-6 text-left">
+                    <div className="space-y-2">
+                      <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto">
+                        <ShoppingCart className="h-6 w-6 text-primary" />
+                      </div>
+                      <h4 className="font-semibold text-center">Easy Shopping</h4>
+                      <p className="text-sm text-muted-foreground text-center">
+                        Save items to cart and checkout anytime
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto">
+                        <Wifi className="h-6 w-6 text-primary" />
+                      </div>
+                      <h4 className="font-semibold text-center">Sync Across Devices</h4>
+                      <p className="text-sm text-muted-foreground text-center">
+                        Access your cart from any device
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="h-12 w-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto">
+                        <Heart className="h-6 w-6 text-primary" />
+                      </div>
+                      <h4 className="font-semibold text-center">Track Orders</h4>
+                      <p className="text-sm text-muted-foreground text-center">
+                        View order history and track deliveries
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                      onClick={() => navigate('/auth')}
+                      variant="hero"
+                      size="lg"
+                      className="mt-6"
+                  >
+                    Get Started - It's Free!
                   </Button>
                 </div>
               </div>
-              <CardContent className="p-4 space-y-2">
-                <h3 className="font-bold text-lg text-foreground group-hover:text-primary transition-colors">
-                  {product.name}
-                </h3>
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-2xl font-bold text-primary">
-                    ₹{product.price}
-                  </span>
-                  <Button
-                    variant="hero"
-                    size="sm"
-                    className="hover:scale-110 transition-transform"
-                    onClick={() => addToCart({
-                      id: `product-${product.id}`,
-                      name: product.name,
-                      price: product.price,
-                      image: product.image_url || productImage,
-                      category: product.category,
-                    })}
-                  >
-                    {t('products.addToCart')}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+          )}
         </div>
-      </div>
-    </section>
+      </section>
   );
 };
 

@@ -20,6 +20,7 @@ import AdminOrders from "./pages/AdminOrders";
 import AdminCustomers from "./pages/AdminCustomers";
 import ProductDetails from "./pages/ProductDetails";
 import CartDrawer from "./components/Cart/CartDrawer";
+import {AddressProvider} from "@/contexts/AddressContext.tsx";
 
 const queryClient = new QueryClient();
 
@@ -29,6 +30,7 @@ const App = () => (
       <LanguageProvider>
         <AuthProvider>
           <CartProvider>
+            <AddressProvider>
             <TooltipProvider>
               <Toaster />
               <Sonner />
@@ -50,6 +52,7 @@ const App = () => (
               </Routes>
             </BrowserRouter>
           </TooltipProvider>
+            </AddressProvider>
         </CartProvider>
         </AuthProvider>
       </LanguageProvider>
