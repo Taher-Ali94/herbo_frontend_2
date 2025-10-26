@@ -12,6 +12,7 @@ import { useAddress } from '@/contexts/AddressContext';
 import { toast } from '@/hooks/use-toast';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import RazorpayPayment from '@/components/RazorpayPayment';
 import {
   CreditCard,
   Truck,
@@ -48,7 +49,8 @@ const Checkout = () => {
     loading: addressLoading
   } = useAddress();
 
-  const [paymentMethod, setPaymentMethod] = useState('cod');
+  const [paymentMethod, setPaymentMethod] = useState('online');
+  const [paymentStatus, setPaymentStatus] = useState('idle');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showAddressForm, setShowAddressForm] = useState(false);
 
@@ -195,6 +197,7 @@ const Checkout = () => {
     }
 
     setIsSubmitting(true);
+    setPaymentStatus('loading');
     try {
       const amountPaise = Math.max(1, Math.round(total * 100));
       const cartItems = items.map(i => ({
@@ -227,68 +230,83 @@ const Checkout = () => {
       }
 
       // ✅ Online payment path (Razorpay)
-      const loadRazorpay = () => new Promise<void>((resolve, reject) => {
-        const W = window as unknown as { Razorpay?: RazorpayCtor };
-        if (W.Razorpay) return resolve();
+      setPaymentStatus('processing');
+      
+      // Load Razorpay script if not already loaded
+      if (!(window as any).Razorpay) {
         const script = document.createElement('script');
         script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-        script.onload = () => resolve();
-        script.onerror = () => reject(new Error('Failed to load Razorpay'));
+        script.async = true;
         document.body.appendChild(script);
-      });
-
-      await loadRazorpay();
-      const key = await PaymentService.key();
-      const order = await PaymentService.checkout({
+        
+        // Wait for script to load
+        await new Promise((resolve) => {
+          script.onload = resolve;
+        });
+      }
+      
+      // Initialize Razorpay payment
+       const response = await PaymentService.checkout({
+         amount: amountPaise,
+         cartItems: items.map(item => ({
+           productId: item.id,
+           quantity: item.quantity,
+           price: item.price
+         })),
+         userShipping: {
+           fullName: formData.fullName,
+           address: formData.address,
+           city: formData.city,
+           state: formData.state,
+           pincode: formData.pincode,
+           phoneNumber: formData.phoneNumber
+         }
+       });
+      
+      const options = {
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
         amount: amountPaise,
-        cartItems,
-        userShipping
-      });
-
-      const options: Record<string, unknown> = {
-        key,
-        amount: order.amount,
-        currency: 'INR',
-        order_id: order.orderId,
-        name: 'Herbomark',
-        description: 'Order payment',
-        handler: async (response: unknown) => {
-          try {
-            const resp = (response ?? {}) as Record<string, unknown>;
-            const paymentId = typeof resp['razorpay_payment_id'] === 'string'
-                ? (resp['razorpay_payment_id'] as string)
-                : '';
-            const signature = typeof resp['razorpay_signature'] === 'string'
-                ? (resp['razorpay_signature'] as string)
-                : '';
-
-            await PaymentService.verify({
-              orderId: order.orderId,
-              paymentId,
-              signature,
-              amount: order.amount,
-              orderItems: cartItems,
-              userShipping,
-            });
-
-            await clearCart(); // ✅ Clear cart from backend
-
+        currency: "INR",
+        name: "Artisan Marketplace",
+        description: "Purchase from Artisan Marketplace",
+        order_id: response.orderId,
+         handler: async function(razorpayResponse: any) {
+           try {
+             // Verify payment with backend
+             const result = await PaymentService.verify({
+               orderId: response.orderId,
+               paymentId: razorpayResponse.razorpay_payment_id,
+               signature: razorpayResponse.razorpay_signature,
+               amount: amountPaise,
+               orderItems: items.map(item => ({
+                 productId: item.id,
+                 quantity: item.quantity,
+                 price: item.price
+               })),
+               userShipping: {
+                 fullName: formData.fullName,
+                 address: formData.address,
+                 city: formData.city,
+                 state: formData.state,
+                 pincode: formData.pincode,
+                 phoneNumber: formData.phoneNumber
+               }
+             });
+            
+            await clearCart();
+            setPaymentStatus('success');
+            setLastOrderId(result.orderId);
+            
             toast({
               title: 'Payment successful',
-              description: `Order ID: ${order.orderId}`
+              description: `Order ID: ${result.orderId}`,
+              variant: 'default'
             });
-
-            navigate('/orders');
-          } catch (err: unknown) {
-            console.error('Payment verification failed:', err);
-            const message = (err && typeof err === 'object' && 'message' in err)
-                ? String((err as { message?: unknown }).message)
-                : 'Please contact support';
-            toast({
-              title: 'Payment verification failed',
-              description: message,
-              variant: 'destructive'
-            });
+            
+            // Short delay to show success state before redirecting
+            setTimeout(() => navigate('/orders'), 3000);
+          } catch (error) {
+            handlePaymentError(error);
           }
         },
         prefill: {
@@ -296,27 +314,32 @@ const Checkout = () => {
           contact: formData.phoneNumber,
         },
         theme: {
-          color: '#16a34a',
+          color: "#3399cc"
         },
+        modal: {
+          ondismiss: function() {
+            setIsSubmitting(false);
+            setPaymentStatus('idle');
+          }
+        }
       };
-
-      const W = window as unknown as { Razorpay?: RazorpayCtor };
-      const RZP = (W.Razorpay as RazorpayCtor);
-      const rzp = new RZP(options);
-
-      rzp.on('payment.failed', (resp: unknown) => {
-        const desc = (resp && typeof resp === 'object' && 'error' in resp &&
-            typeof (resp as any).error?.description === 'string')
-            ? (resp as any).error.description
-            : 'Payment was not completed';
+      
+      const rzp = new (window as any).Razorpay(options);
+      rzp.on('payment.failed', handlePaymentError);
+      rzp.open();
+      
+      function handlePaymentError(error: any) {
+        setPaymentStatus('error');
+        console.error('Payment failed:', error);
         toast({
           title: 'Payment failed',
-          description: desc,
+          description: error.description || 'Payment was not completed',
           variant: 'destructive'
         });
-      });
-
-      rzp.open();
+        setIsSubmitting(false);
+        setPaymentStatus('idle');
+      }
+    
     } catch (error: unknown) {
       console.error('Checkout error:', error);
       const message = (error && typeof error === 'object' && 'message' in error)
@@ -328,9 +351,40 @@ const Checkout = () => {
         variant: 'destructive',
       });
     } finally {
-      setIsSubmitting(false);
+      if (paymentStatus !== 'success') {
+        setIsSubmitting(false);
+        setPaymentStatus('idle');
+      }
     }
   };
+
+  // State for tracking the last order ID
+  const [lastOrderId, setLastOrderId] = useState<string>('');
+
+  // Payment confirmation component
+  const PaymentConfirmation = ({ orderId }: { orderId: string }) => (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div className="bg-card p-6 rounded-lg shadow-lg max-w-md w-full animate-in fade-in slide-in-from-bottom-10">
+        <div className="flex flex-col items-center text-center space-y-4">
+          <div className="h-16 w-16 bg-green-100 rounded-full flex items-center justify-center">
+            <CheckCircle className="h-8 w-8 text-green-600" />
+          </div>
+          <h2 className="text-2xl font-bold">Payment Successful!</h2>
+          <p className="text-muted-foreground">
+            Your order has been placed successfully. You will be redirected to your orders page.
+          </p>
+          <p className="font-medium">Order ID: {orderId}</p>
+          <Button 
+            variant="hero" 
+            className="w-full mt-4"
+            onClick={() => navigate('/orders')}
+          >
+            View My Orders
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
 
   // ✅ Empty cart state
   if (items.length === 0) {
@@ -597,67 +651,18 @@ const Checkout = () => {
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <RadioGroup value={paymentMethod} onValueChange={setPaymentMethod}>
-                    <div className={`flex items-center space-x-2 p-4 border-2 rounded-lg hover:bg-accent transition-all cursor-pointer ${
-                        paymentMethod === 'cod' ? 'border-primary bg-primary/5' : 'border-border'
-                    }`}>
-                      <RadioGroupItem value="cod" id="cod" />
-                      <Label htmlFor="cod" className="flex-1 cursor-pointer">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <Truck className="h-5 w-5" />
-                            <div>
-                              <p className="font-semibold">{t('checkout.cod')}</p>
-                              <p className="text-xs text-muted-foreground">Pay when you receive</p>
-                            </div>
-                          </div>
-                          {paymentMethod === 'cod' && (
-                              <CheckCircle className="h-5 w-5 text-primary" />
-                          )}
-                        </div>
-                      </Label>
+                  <div className="p-4 border-2 rounded-lg bg-primary/5 border-primary">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="h-5 w-5" />
+                    <div>
+                      <p className="font-semibold">Razorpay Payment</p>
+                      <p className="text-xs text-muted-foreground">Credit/Debit/UPI/Net Banking</p>
                     </div>
-
-                    <div className={`flex items-center space-x-2 p-4 border-2 rounded-lg hover:bg-accent transition-all cursor-pointer ${
-                        paymentMethod === 'card' ? 'border-primary bg-primary/5' : 'border-border'
-                    }`}>
-                      <RadioGroupItem value="card" id="card" />
-                      <Label htmlFor="card" className="flex-1 cursor-pointer">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <CreditCard className="h-5 w-5" />
-                            <div>
-                              <p className="font-semibold">{t('checkout.card')}</p>
-                              <p className="text-xs text-muted-foreground">Credit/Debit/Net Banking</p>
-                            </div>
-                          </div>
-                          {paymentMethod === 'card' && (
-                              <CheckCircle className="h-5 w-5 text-primary" />
-                          )}
-                        </div>
-                      </Label>
-                    </div>
-
-                    <div className={`flex items-center space-x-2 p-4 border-2 rounded-lg hover:bg-accent transition-all cursor-pointer ${
-                        paymentMethod === 'upi' ? 'border-primary bg-primary/5' : 'border-border'
-                    }`}>
-                      <RadioGroupItem value="upi" id="upi" />
-                      <Label htmlFor="upi" className="flex-1 cursor-pointer">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <Wallet className="h-5 w-5" />
-                            <div>
-                              <p className="font-semibold">{t('checkout.upi')}</p>
-                              <p className="text-xs text-muted-foreground">UPI/QR Code/Wallets</p>
-                            </div>
-                          </div>
-                          {paymentMethod === 'upi' && (
-                              <CheckCircle className="h-5 w-5 text-primary" />
-                          )}
-                        </div>
-                      </Label>
-                    </div>
-                  </RadioGroup>
+                  </div>
+                  <CheckCircle className="h-5 w-5 text-primary" />
+                </div>
+              </div>
                 </CardContent>
               </Card>
             </div>
@@ -731,16 +736,31 @@ const Checkout = () => {
                   <Button
                       type="submit"
                       className="w-full"
-                      variant="hero"
+                      variant={paymentStatus === 'success' ? 'success' : paymentStatus === 'error' ? 'destructive' : 'hero'}
                       size="lg"
                       disabled={isSubmitting || addressLoading || !isOnline || isUpdating}
                   >
-                    {isSubmitting ? (
+                    {isSubmitting && paymentStatus === 'loading' && (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Initializing Payment...
+                        </>
+                    )}
+                    {isSubmitting && paymentStatus === 'processing' && (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Processing Payment...
+                        </>
+                    )}
+                    {isSubmitting && paymentStatus === 'idle' && (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                           Processing...
                         </>
-                    ) : (
+                    )}
+                    {paymentStatus === 'success' && 'Payment Successful!'}
+                    {paymentStatus === 'error' && 'Payment Failed - Try Again'}
+                    {!isSubmitting && paymentStatus === 'idle' && (
                         <>
                           {t('checkout.placeOrder')}
                           <span className="ml-2">→</span>

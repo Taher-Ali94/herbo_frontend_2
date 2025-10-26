@@ -221,7 +221,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         });
       } else if (status !== 404) {
         // 404 just means empty cart, don't show error
-        console.error("Cart sync failed:", error);
+        // Log error silently for debugging
       }
     } finally {
       setIsSyncing(false);

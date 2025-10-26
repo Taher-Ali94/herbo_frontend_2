@@ -108,6 +108,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setToken(accessToken);
     setUser(user);
     setRoles(roles);
+    
+    // Dispatch custom event to ensure all components are notified of auth state change
+    window.dispatchEvent(new CustomEvent('auth:token', { detail: accessToken }));
+    window.dispatchEvent(new CustomEvent('auth:login', { detail: { user, roles } }));
   };
 
   const login = async (email: string, password: string) => {
@@ -121,6 +125,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setToken(accessToken);
     setUser(user);
     setRoles(roles);
+    
+    // Dispatch custom event to ensure all components are notified of auth state change
+    window.dispatchEvent(new CustomEvent('auth:token', { detail: accessToken }));
+    window.dispatchEvent(new CustomEvent('auth:login', { detail: { user, roles } }));
   };
 
   const refreshProfile = async () => {

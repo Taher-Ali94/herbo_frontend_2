@@ -1,4 +1,4 @@
-import { Eye, Heart, ShoppingCart, LogIn, Wifi, WifiOff } from "lucide-react";
+import { Eye, Heart, ShoppingCart, LogIn, Wifi, WifiOff, Plus, Minus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCart } from "@/contexts/CartContext";
@@ -17,7 +17,7 @@ type ProductCard = {
 };
 
 const ProductGrid = () => {
-  const { addToCart, isAuthenticated, isOnline } = useCart();
+  const { addToCart, updateQuantity, items, isAuthenticated, isOnline } = useCart();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [products, setProducts] = useState<ProductCard[]>([]);
@@ -46,7 +46,6 @@ const ProductGrid = () => {
         });
         setProducts(productsData);
       } catch (error: unknown) {
-        console.error('Error fetching products:', error);
         const message = (error && typeof error === 'object' && 'message' in error)
             ? String((error as { message?: unknown }).message)
             : 'Failed to fetch products. Showing sample items.';
@@ -203,19 +202,58 @@ const ProductGrid = () => {
                       >
                         <Heart className="h-4 w-4" />
                       </Button>
-                      <Button
+                      {isAuthenticated ? (
+                        (() => {
+                          const cartItem = items.find(item => item.id === product.id);
+                          const quantity = cartItem ? cartItem.quantity : 0;
+                          
+                          return quantity > 0 ? (
+                            <div className="flex items-center gap-1 bg-white/90 rounded-md px-1">
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7 text-foreground hover-scale"
+                                onClick={() => updateQuantity(product.id, quantity - 1)}
+                                title="Decrease Quantity"
+                              >
+                                <Minus className="h-3 w-3" />
+                              </Button>
+                              <span className="w-5 text-center text-sm font-semibold text-foreground">
+                                {quantity}
+                              </span>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7 text-foreground hover-scale"
+                                onClick={() => handleAddToCart(product)}
+                                title="Increase Quantity"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="bg-white/90 hover:bg-white text-foreground hover-scale"
+                              onClick={() => handleAddToCart(product)}
+                              title="Add to Cart"
+                            >
+                              <ShoppingCart className="h-4 w-4" />
+                            </Button>
+                          );
+                        })()
+                      ) : (
+                        <Button
                           size="icon"
                           variant="ghost"
                           className="bg-white/90 hover:bg-white text-foreground hover-scale"
                           onClick={() => handleAddToCart(product)}
-                          title={isAuthenticated ? "Add to Cart" : "Login to Add"}
-                      >
-                        {isAuthenticated ? (
-                            <ShoppingCart className="h-4 w-4" />
-                        ) : (
-                            <LogIn className="h-4 w-4" />
-                        )}
-                      </Button>
+                          title="Login to Add"
+                        >
+                          <LogIn className="h-4 w-4" />
+                        </Button>
+                      )}
                     </div>
                   </div>
 
@@ -227,24 +265,57 @@ const ProductGrid = () => {
                       <span className="text-2xl font-bold text-primary">
                         ₹{product.price}
                       </span>
-                      <Button
+                      {isAuthenticated ? (
+                        (() => {
+                          const cartItem = items.find(item => item.id === product.id);
+                          const quantity = cartItem ? cartItem.quantity : 0;
+                          
+                          return quantity > 0 ? (
+                            <div className="flex items-center gap-1 border rounded-md">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7"
+                                onClick={() => updateQuantity(product.id, quantity - 1)}
+                                disabled={quantity <= 0}
+                              >
+                                <Minus className="h-3 w-3" />
+                              </Button>
+                              <span className="w-8 text-center text-sm font-semibold">
+                                {quantity}
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7"
+                                onClick={() => handleAddToCart(product)}
+                              >
+                                <Plus className="h-3 w-3" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              variant="hero"
+                              size="sm"
+                              className="hover:scale-110 transition-transform"
+                              onClick={() => handleAddToCart(product)}
+                            >
+                              <ShoppingCart className="h-4 w-4 mr-1" />
+                              {t('products.addToCart')}
+                            </Button>
+                          );
+                        })()
+                      ) : (
+                        <Button
                           variant="hero"
                           size="sm"
                           className="hover:scale-110 transition-transform"
                           onClick={() => handleAddToCart(product)}
-                      >
-                        {isAuthenticated ? (
-                            <>
-                              <ShoppingCart className="h-4 w-4 mr-1" />
-                              {t('products.addToCart')}
-                            </>
-                        ) : (
-                            <>
-                              <LogIn className="h-4 w-4 mr-1" />
-                              Login to Add
-                            </>
-                        )}
-                      </Button>
+                        >
+                          <LogIn className="h-4 w-4 mr-1" />
+                          Login to Add
+                        </Button>
+                      )}
                     </div>
                   </CardContent>
                 </Card>

@@ -194,7 +194,7 @@ export const CartService = {
   get: () => api.get("/cart/user").then((r) => r.data),
   remove: (productId: string) =>
       api.delete(`/cart/remove/${productId}`).then((r) => r.data),
-  clear: () => api.post("/cart/clear").then((r) => r.data),
+  clear: () => api.delete("/cart/clear").then((r) => r.data),
   decrease: (payload: { productId: string; qty: number }) =>
       api.post("/cart/--qty", payload).then((r) => r.data),
 };
