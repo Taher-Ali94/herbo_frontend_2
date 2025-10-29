@@ -1,4 +1,4 @@
-import { Eye, Heart, ShoppingCart, LogIn, Wifi, WifiOff, Plus, Minus } from "lucide-react";
+import { Eye, Heart, ShoppingCart, LogIn, Wifi, Plus, Minus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCart } from "@/contexts/CartContext";
@@ -17,7 +17,7 @@ type ProductCard = {
 };
 
 const ProductGrid = () => {
-  const { addToCart, updateQuantity, items, isAuthenticated, isOnline } = useCart();
+  const { addToCart, updateQuantity, items, isAuthenticated } = useCart();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const [products, setProducts] = useState<ProductCard[]>([]);
@@ -138,14 +138,7 @@ const ProductGrid = () => {
                 </div>
             )}
 
-            {!isOnline && (
-                <div className="max-w-2xl mx-auto mt-4 p-3 rounded border border-orange-300 bg-orange-50 dark:bg-orange-950/20 text-orange-700 dark:text-orange-400 text-sm flex items-center justify-center gap-2">
-                  <WifiOff className="h-4 w-4" />
-                  <span>You're offline - Cart features are limited</span>
-                </div>
-            )}
-
-            {!isAuthenticated && isOnline && (
+            {!isAuthenticated && (
                 <div className="max-w-2xl mx-auto mt-4 p-3 rounded border border-blue-300 bg-blue-50 dark:bg-blue-950/20 text-blue-700 dark:text-blue-400 text-sm">
                   <div className="flex items-center justify-center gap-2 mb-2">
                     <LogIn className="h-4 w-4" />

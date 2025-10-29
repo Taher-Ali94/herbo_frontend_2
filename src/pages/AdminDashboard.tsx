@@ -1,4 +1,4 @@
-// AdminDashboard.tsx (fixed)
+
 import { useEffect, useState } from 'react';
 import AdminLayout from '@/components/admin/AdminLayout';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,15 +18,13 @@ import {
 } from 'recharts';
 import { 
   Users, 
-  Package, 
-  ShoppingCart, 
-  TrendingUp, 
+  Package,
   DollarSign, 
   Clock,
   AlertCircle
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Progress } from '@/components/ui/progress';
+
 
 const AdminDashboard = () => {
   const [loading, setLoading] = useState(true);
@@ -36,7 +34,7 @@ const AdminDashboard = () => {
     totalRevenue: 0, // revenue in paise
     totalProducts: 0,
     totalUsers: 0,
-    recentOrders: [] as any[],
+    recentOrders: [],
     ordersByStatus: [
       { name: 'Paid', value: 0 },
       { name: 'Processing', value: 0 },
@@ -48,58 +46,68 @@ const AdminDashboard = () => {
   });
 
   const COLORS = ['#0088FE', '#8884d8', '#00C49F', '#82ca9d', '#ff8042'];
-
   useEffect(() => {
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
-        
-        // Fetch orders
-        const orders = await PaymentService.all();
-        const orderArray = Array.isArray(orders) ? orders : [];
-        
-        // Fetch products
-        const products = await ProductService.all();
-        const productArray = Array.isArray(products) ? products : [];
-        
-        // Fetch users
-        const users = await UserService.allCustomers();
-        const userArray = Array.isArray(users) ? users : [];
-        
+
+        // Fetch orders / products / users — accept both array or { orders/users/products: [...] }
+        const ordersRaw = await PaymentService.all();
+        const orderArray = Array.isArray(ordersRaw)
+            ? ordersRaw
+            : (ordersRaw?.orders ?? []);
+
+        const productsRaw = await ProductService.all();
+        const productArray = Array.isArray(productsRaw)
+            ? productsRaw
+            : (productsRaw?.products ?? []);
+
+        const usersRaw = await UserService.allCustomers();
+        const userArray = Array.isArray(usersRaw)
+            ? usersRaw
+            : (usersRaw?.users ?? []);
+
         // Calculate total revenue (paise)
         const revenue = orderArray.reduce((total, order) => {
-          return (order.payStatus === 'paid' || order.payStatus === 'delivered')
-            ? total + (order.amount || 0)
-            : total;
+          const status = (order.payStatus || '').toLowerCase();
+          return (status === 'paid' || status === 'delivered')
+              ? total + (order.amount || 0)
+              : total;
         }, 0);
-        
-        // Count orders by status
+
+        // Count orders by status — accept both 'created' and 'processing' as processing states
         const ordersByStatus = [
-          { name: 'Paid', value: orderArray.filter(o => o.payStatus === 'paid').length },
-          { name: 'Processing', value: orderArray.filter(o => o.payStatus === 'processing').length },
-          { name: 'Shipped', value: orderArray.filter(o => o.payStatus === 'shipped').length },
-          { name: 'Delivered', value: orderArray.filter(o => o.payStatus === 'delivered').length },
-          { name: 'Failed', value: orderArray.filter(o => o.payStatus === 'failed').length }
+          { name: 'Paid', value: orderArray.filter(o => (o.payStatus || '').toLowerCase() === 'paid').length },
+          { name: 'Processing', value: orderArray.filter(o => {
+              const s = (o.payStatus || '').toLowerCase();
+              return s === 'created' || s === 'processing' || s === 'cod' && (o.payStatus === 'created'); // optional: include cod? remove if undesired
+            }).length },
+          { name: 'Shipped', value: orderArray.filter(o => (o.payStatus || '').toLowerCase() === 'shipped').length },
+          { name: 'Delivered', value: orderArray.filter(o => (o.payStatus || '').toLowerCase() === 'delivered').length },
+          { name: 'Failed', value: orderArray.filter(o => (o.payStatus || '').toLowerCase() === 'failed').length }
         ];
-        
-        // Calculate sales by month (keep paise units to stay consistent across stats)
+
+        // Sales by month (paise) for current year
         const currentYear = new Date().getFullYear();
-        const salesByMonth = Array(12).fill(0).map((_, index) => {
+        const salesByMonth = Array.from({ length: 12 }).map((_, index) => {
           const monthOrders = orderArray.filter(order => {
-            if (!order.orderDate) return false;
-            const orderDate = new Date(order.orderDate);
-            return orderDate.getFullYear() === currentYear && 
-                   orderDate.getMonth() === index &&
-                   (order.payStatus === 'paid' || order.payStatus === 'delivered');
+            const od = order.orderDate ? new Date(order.orderDate) : null;
+            if (!od || Number.isNaN(od.getTime())) return false;
+            const s = (order.payStatus || '').toLowerCase();
+            return od.getFullYear() === currentYear
+                && od.getMonth() === index
+                && (s === 'paid' || s === 'delivered');
           });
-          const monthRevenue = monthOrders.reduce((total, order) => total + (order.amount || 0), 0); // paise
+
+          const monthRevenue = monthOrders.reduce((sum, order) => sum + (order.amount || 0), 0); // paise
           return {
             name: new Date(currentYear, index).toLocaleString('default', { month: 'short' }),
             sales: monthRevenue
           };
         });
-        
-        setStats({
+
+        setStats(prev => ({
+          ...prev,
           totalOrders: orderArray.length,
           totalRevenue: revenue,
           totalProducts: productArray.length,
@@ -107,8 +115,8 @@ const AdminDashboard = () => {
           recentOrders: orderArray.slice(0, 5),
           ordersByStatus,
           salesByMonth
-        });
-        
+        }));
+
         setError(null);
       } catch (err) {
         console.error('Failed to load dashboard data:', err);
@@ -117,9 +125,10 @@ const AdminDashboard = () => {
         setLoading(false);
       }
     };
-    
+
     fetchDashboardData();
   }, []);
+
 
   const formatCurrency = (amount: number) => {
     // amount expected in paise
@@ -280,7 +289,7 @@ const AdminDashboard = () => {
                             outerRadius={80}
                             fill="#8884d8"
                             dataKey="value"
-                            label={({ name, percent }: any) => `${name} ${(percent * 100).toFixed(0)}%`}
+                            label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                           >
                             {filtered.map((entry, index) => (
                               <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
@@ -321,7 +330,7 @@ const AdminDashboard = () => {
               </div>
             ) : (
               <div className="space-y-4">
-                {stats.recentOrders.map((order: any) => (
+                {stats.recentOrders.map((order) => (
                   <div key={order._id || order.orderId} className="flex items-center justify-between border-b pb-4 last:border-0 last:pb-0">
                     <div>
                       <p className="font-medium">{order.orderId}</p>

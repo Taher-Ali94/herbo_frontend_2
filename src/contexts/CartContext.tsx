@@ -30,11 +30,8 @@ interface CartContextType {
   isCartOpen: boolean;
   toggleCart: () => void;
   syncCart: () => Promise<void>;
-  isOnline: boolean;
   isUpdating: boolean;
   isAuthenticated: boolean;
-  pendingCartItem: Omit<CartItem, "quantity"> | null;
-  setPendingCartItem: (item: Omit<CartItem, "quantity"> | null) => void;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -63,9 +60,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [pendingCartItem, setPendingCartItem] = useState<Omit<CartItem, "quantity"> | null>(null);
 
   const lastSyncRef = useRef<number>(0);
   const quantityTimeoutRef = useRef<{ [key: string]: NodeJS.Timeout }>({});
@@ -91,56 +86,17 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     return false;
   }, [navigate]);
 
-  // ✅ Monitor online/offline status
-  useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      toast({
-        title: "Back Online",
-        description: "Your connection has been restored",
-      });
-      if (checkAuth()) {
-        syncCart();
-      }
-    };
 
-    const handleOffline = () => {
-      setIsOnline(false);
-      toast({
-        title: "You're Offline",
-        description: "Some features may be limited",
-        variant: "destructive",
-      });
-    };
-
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
-  }, []);
-
-  // ✅ Monitor authentication changes and handle pending cart items
+  // ✅ Monitor authentication changes
   useEffect(() => {
     const updateAuthState = () => {
       const authStatus = checkAuth();
 
-      if (authStatus && isOnline) {
-        // User just logged in - sync cart and add pending item if exists
-        syncCart().then(() => {
-          if (pendingCartItem) {
-            toast({
-              title: "Welcome back!",
-              description: "Adding your item to cart...",
-            });
-            addToCart(pendingCartItem);
-            setPendingCartItem(null);
-          }
-        });
-      } else if (!authStatus) {
-        // Clear cart and stop syncing when logged out
+      if (authStatus) {
+        // User just logged in - sync cart
+        syncCart();
+      } else {
+        // Clear cart when logged out
         setItems([]);
         if (syncIntervalRef.current) {
           clearInterval(syncIntervalRef.current);
@@ -159,7 +115,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     window.addEventListener("auth:token" as any, handleAuthChange);
     return () =>
         window.removeEventListener("auth:token" as any, handleAuthChange);
-  }, [isOnline, pendingCartItem]);
+  }, []);
 
   // ✅ Convert backend data to frontend format
   const formatBackendItems = (items: any[]): CartItem[] =>
@@ -180,10 +136,6 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   const syncCart = useCallback(async () => {
     if (!checkAuth()) {
       setItems([]);
-      return;
-    }
-
-    if (!isOnline) {
       return;
     }
 
@@ -226,23 +178,12 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     } finally {
       setIsSyncing(false);
     }
-  }, [isSyncing, isOnline, checkAuth]);
+  }, [isSyncing, checkAuth]);
 
   // ✅ Add To Cart (with authentication check and redirect)
   const addToCart = async (item: Omit<CartItem, "quantity">) => {
     if (!checkAuth()) {
-      // Store the item user wants to add
-      setPendingCartItem(item);
       return requireAuth("add items to cart");
-    }
-
-    if (!isOnline) {
-      toast({
-        title: "Offline",
-        description: "Please check your internet connection",
-        variant: "destructive",
-      });
-      return;
     }
 
     const existing = items.find((i) => i.id === item.id);
@@ -286,7 +227,6 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
       if (status === 401 || status === 403) {
         setIsAuthenticated(false);
         localStorage.removeItem(TOKEN_STORAGE_KEY);
-        setPendingCartItem(item);
         requireAuth("add items to cart");
       } else {
         toast({
@@ -476,14 +416,14 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
 
   // ✅ Initial sync on mount (if authenticated)
   useEffect(() => {
-    if (checkAuth() && isOnline) {
+    if (checkAuth()) {
       syncCart();
     }
   }, []);
 
   // ✅ Periodic sync when cart is open (every 30 seconds)
   useEffect(() => {
-    if (!checkAuth() || !isCartOpen || !isOnline) {
+    if (!checkAuth() || !isCartOpen) {
       if (syncIntervalRef.current) {
         clearInterval(syncIntervalRef.current);
         syncIntervalRef.current = null;
@@ -502,7 +442,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         syncIntervalRef.current = null;
       }
     };
-  }, [isCartOpen, isOnline, checkAuth]);
+  }, [isCartOpen, checkAuth]);
 
   // ✅ Cleanup timeouts on unmount
   useEffect(() => {
@@ -538,11 +478,8 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
             isCartOpen,
             toggleCart,
             syncCart,
-            isOnline,
             isUpdating,
             isAuthenticated,
-            pendingCartItem,
-            setPendingCartItem,
           }}
       >
         {children}

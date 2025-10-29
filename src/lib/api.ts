@@ -35,7 +35,16 @@ api.interceptors.response.use(
     const original = error?.config;
     const status = error?.response?.status;
 
-    if ((status === 401 || status === 403) && !original._retry) {
+    // Handle network errors
+    if (!error.response) {
+      console.error('Network error:', error.message);
+      return Promise.reject({
+        message: 'Network error. Please check your connection.',
+        networkError: true
+      });
+    }
+
+    if ((status === 401 || status === 403) && !original?._retry) {
       original._retry = true;
       try {
         const resp = await api.get("/users/refresh", { withCredentials: true });
@@ -53,7 +62,12 @@ api.interceptors.response.use(
           return api.request(original);
         }
       } catch (e) {
-        // Token refresh failed, user will need to login again
+        // Token refresh failed, clear auth state
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("auth:token", { detail: null }));
+          window.location.href = '/auth';
+        }
       }
     }
     return Promise.reject(error);
@@ -62,8 +76,8 @@ api.interceptors.response.use(
 
 // Authentication service
 export const AuthService = {
-  register: (username: string, password: string) =>
-    api.post("/users/register", { username, password }).then((r) => r.data),
+  register: (username: string, password: string, fullName?: string) =>
+    api.post("/users/register", { username, password, fullName }).then((r) => r.data),
   login: (username: string, password: string) =>
     api.post("/users/login", { username, password }).then((r) => r.data),
   logout: () => {

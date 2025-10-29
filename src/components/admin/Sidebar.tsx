@@ -4,9 +4,7 @@ import {
   LayoutDashboard, 
   Package, 
   Users, 
-  ShoppingCart, 
-  BarChart3, 
-  Settings 
+  ShoppingCart
 } from "lucide-react";
 
 const navItems = [
@@ -29,16 +27,6 @@ const navItems = [
     title: "Customers",
     href: "/admin/customers",
     icon: Users,
-  },
-  {
-    title: "Analytics",
-    href: "/admin/analytics",
-    icon: BarChart3,
-  },
-  {
-    title: "Settings",
-    href: "/admin/settings",
-    icon: Settings,
   },
 ];
 

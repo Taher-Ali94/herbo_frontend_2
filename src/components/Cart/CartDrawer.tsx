@@ -2,7 +2,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { Button } from '@/components/ui/button';
 import { useCart } from '@/contexts/CartContext';
 import { useLanguage } from '@/contexts/LanguageContext';
-import { ShoppingBag, LogIn, Loader2, WifiOff, AlertCircle, Sparkles } from 'lucide-react';
+import { ShoppingBag, LogIn, Loader2, AlertCircle, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import CartItem from './CartItem';
 import { useState } from 'react';
@@ -15,7 +15,6 @@ const CartDrawer = () => {
     toggleCart,
     isAuthenticated,
     isUpdating,
-    isOnline,
     clearCart
   } = useCart();
   const { t } = useLanguage();
@@ -60,11 +59,6 @@ const CartDrawer = () => {
                 {isUpdating && (
                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground ml-auto" />
                 )}
-                {!isOnline && (
-                    <span title="Offline" className="ml-auto">
-                  <WifiOff className="h-4 w-4 text-orange-500" />
-                </span>
-                )}
               </div>
             </SheetTitle>
             {isAuthenticated && items.length > 0 && (
@@ -82,14 +76,6 @@ const CartDrawer = () => {
                 </div>
             )}
           </SheetHeader>
-
-          {/* Offline Warning */}
-          {!isOnline && (
-              <div className="flex items-center gap-2 p-3 rounded-lg bg-orange-50 dark:bg-orange-950/20 border border-orange-200 dark:border-orange-800 text-orange-700 dark:text-orange-400 text-sm">
-                <WifiOff className="h-4 w-4 flex-shrink-0" />
-                <span>You're offline. Cart updates will sync when you're back online.</span>
-              </div>
-          )}
 
           <div className="flex-1 flex flex-col overflow-hidden">
             {!isAuthenticated ? (
@@ -191,7 +177,7 @@ const CartDrawer = () => {
                           className="w-full"
                           size="lg"
                           variant="hero"
-                          disabled={isUpdating || !isOnline}
+                          disabled={isUpdating}
                       >
                         {isUpdating ? (
                             <>

@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { useCart } from '@/contexts/CartContext';
@@ -12,7 +11,6 @@ import { useAddress } from '@/contexts/AddressContext';
 import { toast } from '@/hooks/use-toast';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import RazorpayPayment from '@/components/RazorpayPayment';
 import {
   CreditCard,
   Truck,
@@ -23,20 +21,14 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle,
-  WifiOff,
   Shield,
   ArrowLeft
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PaymentService } from '@/lib/api';
 
-type RazorpayCtor = new (options: Record<string, unknown>) => {
-  on: (event: string, handler: (resp: unknown) => void) => void;
-  open: () => void;
-};
-
 const Checkout = () => {
-  const { items, total, clearCart, isOnline, isUpdating } = useCart();
+  const { items, total, clearCart, isUpdating } = useCart();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
@@ -64,6 +56,21 @@ const Checkout = () => {
     phoneNumber: '',
   });
 
+  // ✅ Calculate charges ONCE at component level
+  const shippingCost = total >= 500 ? 0 : 50;
+  const taxAmount = parseInt((total * 0.05).toFixed(2));
+  const finalTotal = parseInt((total + shippingCost + taxAmount).toFixed(2));
+
+  // Log for debugging
+  useEffect(() => {
+    console.log('💰 Payment Calculation:', {
+      cartTotal: total,
+      shippingCost,
+      taxAmount,
+      finalTotal
+    });
+  }, [total, shippingCost, taxAmount, finalTotal]);
+
   // ✅ Redirect if not authenticated
   useEffect(() => {
     if (!isAuthenticated) {
@@ -76,7 +83,6 @@ const Checkout = () => {
     }
   }, [isAuthenticated, navigate]);
 
-  // Pre-fill form if address is selected
   useEffect(() => {
     if (selectedAddress) {
       setFormData({
@@ -92,7 +98,6 @@ const Checkout = () => {
     }
   }, [selectedAddress]);
 
-  // Show form if no addresses exist
   useEffect(() => {
     if (!addressLoading && addresses.length === 0) {
       setShowAddressForm(true);
@@ -104,9 +109,8 @@ const Checkout = () => {
   };
 
   const handleSaveAddress = async () => {
-    // ✅ Validate all fields
     if (!formData.fullName || !formData.address || !formData.city ||
-        !formData.state || !formData.pincode || !formData.phoneNumber) {
+        !formData.state || !formData.country || !formData.pincode || !formData.phoneNumber) {
       toast({
         title: 'Incomplete Information',
         description: 'Please fill all address fields',
@@ -122,7 +126,7 @@ const Checkout = () => {
         description: 'Your address has been saved successfully',
       });
       setShowAddressForm(false);
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: 'Failed to save address',
         description: error?.response?.data?.message || 'Please try again',
@@ -142,7 +146,7 @@ const Checkout = () => {
         title: 'Address deleted',
         description: 'Address has been removed',
       });
-    } catch (error: any) {
+    } catch (error) {
       toast({
         title: 'Failed to delete address',
         description: error?.response?.data?.message || 'Please try again',
@@ -154,7 +158,6 @@ const Checkout = () => {
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // ✅ Check authentication
     if (!isAuthenticated) {
       toast({
         title: 'Login required',
@@ -165,17 +168,7 @@ const Checkout = () => {
       return;
     }
 
-    // ✅ Check if online
-    if (!isOnline) {
-      toast({
-        title: 'Offline',
-        description: 'Please check your internet connection',
-        variant: 'destructive',
-      });
-      return;
-    }
 
-    // ✅ Check cart
     if (items.length === 0) {
       toast({
         title: 'Cart is empty',
@@ -185,7 +178,6 @@ const Checkout = () => {
       return;
     }
 
-    // ✅ Validate address
     if (!formData.fullName || !formData.address || !formData.city ||
         !formData.state || !formData.pincode || !formData.phoneNumber) {
       toast({
@@ -198,31 +190,54 @@ const Checkout = () => {
 
     setIsSubmitting(true);
     setPaymentStatus('loading');
+
     try {
-      const amountPaise = Math.max(1, Math.round(total * 100));
-      const cartItems = items.map(i => ({
-        id: i.id,
-        name: i.name,
-        price: i.price,
-        quantity: i.quantity,
-        image: i.image,
-        category: i.category
+      // 🔧 Prepare shipping info with breakdown
+      const userShipping = {
+        fullName: formData.fullName,
+        address: formData.address,
+        city: formData.city,
+        state: formData.state,
+        country: formData.country,
+        pincode: formData.pincode,
+        phoneNumber: formData.phoneNumber,
+        paymentMethod,
+        subtotal: total,
+        shippingCost,
+        taxAmount,
+        finalTotal
+      };
+
+      // 🔧 Format items for backend
+      const orderItems = items.map(item => ({
+        productId: item.id,
+        title: item.name,
+        qty: item.quantity,
+        price: item.price, // unit price
+        imgSrc: item.image
       }));
-      const userShipping = { ...formData, paymentMethod };
+
+      console.log('📦 Order Details:', {
+        amount: finalTotal,
+        orderItems,
+        userShipping
+      });
 
       // ✅ COD Order Path
       if (paymentMethod === 'cod') {
+        console.log('💵 Processing COD order with amount:', finalTotal);
+
         const res = await PaymentService.cod({
-          amount: amountPaise,
-          orderItems: cartItems,
+          amount: finalTotal, // 🔧 Use finalTotal
+          orderItems,
           userShipping
         });
 
-        await clearCart(); // ✅ Clear cart from backend
+        await clearCart();
 
         toast({
           title: 'Order placed successfully!',
-          description: `Order ID: ${res?.order?.orderId || res?.orderId || 'N/A'}. We will contact you for delivery`,
+          description: `Order ID: ${res?.order?.orderId || 'N/A'}. Total: ₹${finalTotal}`,
         });
 
         navigate('/orders');
@@ -231,160 +246,147 @@ const Checkout = () => {
 
       // ✅ Online payment path (Razorpay)
       setPaymentStatus('processing');
-      
-      // Load Razorpay script if not already loaded
-      if (!(window as any).Razorpay) {
-        const script = document.createElement('script');
-        script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-        script.async = true;
-        document.body.appendChild(script);
-        
-        // Wait for script to load
-        await new Promise((resolve) => {
-          script.onload = resolve;
-        });
+
+      console.log('💳 Initiating Razorpay checkout with finalTotal:', finalTotal);
+
+      // 🔧 Send finalTotal to checkout endpoint
+      const orderResponse = await PaymentService.checkout({
+        amount: finalTotal, // 🔧 CRITICAL: Use finalTotal here
+        cartItems: orderItems,
+        userShipping
+      });
+
+      console.log('✅ Checkout response:', orderResponse);
+
+      const { orderId, amount: orderAmount } = orderResponse;
+
+      console.log('📋 Razorpay Order Created:', {
+        orderId,
+        orderAmount,
+        expectedAmount: finalTotal
+      });
+
+      // Get Razorpay key
+      const razorpayKey = await PaymentService.key();
+
+      if (!razorpayKey) {
+        throw new Error('Failed to get Razorpay key');
       }
-      
-      // Initialize Razorpay payment
-       const response = await PaymentService.checkout({
-         amount: amountPaise,
-         cartItems: items.map(item => ({
-           productId: item.id,
-           quantity: item.quantity,
-           price: item.price
-         })),
-         userShipping: {
-           fullName: formData.fullName,
-           address: formData.address,
-           city: formData.city,
-           state: formData.state,
-           pincode: formData.pincode,
-           phoneNumber: formData.phoneNumber
-         }
-       });
-      
+
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: amountPaise,
+        key: razorpayKey,
+        amount: orderAmount * 100, // Backend sends in rupees, Razorpay needs paise
         currency: "INR",
-        name: "Artisan Marketplace",
-        description: "Purchase from Artisan Marketplace",
-        order_id: response.orderId,
-         handler: async function(razorpayResponse: any) {
-           try {
-             // Verify payment with backend
-             const result = await PaymentService.verify({
-               orderId: response.orderId,
-               paymentId: razorpayResponse.razorpay_payment_id,
-               signature: razorpayResponse.razorpay_signature,
-               amount: amountPaise,
-               orderItems: items.map(item => ({
-                 productId: item.id,
-                 quantity: item.quantity,
-                 price: item.price
-               })),
-               userShipping: {
-                 fullName: formData.fullName,
-                 address: formData.address,
-                 city: formData.city,
-                 state: formData.state,
-                 pincode: formData.pincode,
-                 phoneNumber: formData.phoneNumber
-               }
-             });
-            
-            await clearCart();
-            setPaymentStatus('success');
-            setLastOrderId(result.orderId);
-            
-            toast({
-              title: 'Payment successful',
-              description: `Order ID: ${result.orderId}`,
-              variant: 'default'
-            });
-            
-            // Short delay to show success state before redirecting
-            setTimeout(() => navigate('/orders'), 3000);
+        name: "HerboMark",
+        description: `Order for ${items.length} items`,
+        order_id: orderId,
+        handler: async function (response) {
+          try {
+            setPaymentStatus('verifying');
+
+            console.log('🔐 Payment successful, verifying:', response);
+
+            // 🔧 Send correct verification data
+            const verifyData = {
+              orderId: response.razorpay_order_id,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+              amount: orderAmount, // 🔧 Use the amount from order response
+              orderItems,
+              userShipping
+            };
+
+            console.log('📤 Sending verification data:', verifyData);
+
+            const verifyResponse = await PaymentService.verify(verifyData);
+
+            console.log('✅ Verification response:', verifyResponse);
+
+            if (verifyResponse.success) {
+              setPaymentStatus('success');
+
+              await clearCart();
+
+              toast({
+                title: 'Payment Successful!',
+                description: `Order ID: ${verifyResponse?.orderConfirm?.orderId || 'N/A'} | Amount: ₹${finalTotal}`,
+              });
+
+              setTimeout(() => {
+                navigate('/orders');
+              }, 1500);
+            } else {
+              throw new Error('Payment verification failed');
+            }
           } catch (error) {
-            handlePaymentError(error);
+            console.error('❌ Payment verification error:', error);
+            setPaymentStatus('error');
+            setIsSubmitting(false);
+
+            toast({
+              title: 'Payment verification failed',
+              description: error?.response?.data?.message || 'Please contact support with your payment details',
+              variant: 'destructive',
+            });
           }
         },
         prefill: {
           name: formData.fullName,
           contact: formData.phoneNumber,
         },
+        notes: {
+          address: `${formData.address}, ${formData.city}`,
+          shipping: `₹${shippingCost}`,
+          tax: `₹${taxAmount}`,
+          subtotal: `₹${total}`
+        },
         theme: {
-          color: "#3399cc"
+          color: "#10b981",
         },
         modal: {
           ondismiss: function() {
-            setIsSubmitting(false);
+            console.log('🚫 Payment modal dismissed by user');
             setPaymentStatus('idle');
+            setIsSubmitting(false);
+            toast({
+              title: 'Payment cancelled',
+              description: 'You can try again when ready',
+              variant: 'default',
+            });
           }
         }
       };
-      
-      const rzp = new (window as any).Razorpay(options);
-      rzp.on('payment.failed', handlePaymentError);
-      rzp.open();
-      
-      function handlePaymentError(error: any) {
+
+      const rzp = new (window).Razorpay(options);
+
+      rzp.on('payment.failed', function (response) {
+        console.error('❌ Payment failed:', response.error);
         setPaymentStatus('error');
-        console.error('Payment failed:', error);
-        toast({
-          title: 'Payment failed',
-          description: error.description || 'Payment was not completed',
-          variant: 'destructive'
-        });
         setIsSubmitting(false);
-        setPaymentStatus('idle');
-      }
-    
-    } catch (error: unknown) {
-      console.error('Checkout error:', error);
-      const message = (error && typeof error === 'object' && 'message' in error)
-          ? String((error as { message?: unknown }).message)
-          : 'Unable to initiate checkout';
+
+        toast({
+          title: 'Payment Failed',
+          description: response.error.description || 'Please try again',
+          variant: 'destructive',
+        });
+      });
+
+      rzp.open();
+
+    } catch (error) {
+      console.error('❌ Checkout error:', error);
+      setPaymentStatus('error');
+      setIsSubmitting(false);
+
+      const message = error?.response?.data?.message || error?.message || 'Unable to initiate checkout';
+
       toast({
         title: 'Checkout failed',
         description: message,
         variant: 'destructive',
       });
-    } finally {
-      if (paymentStatus !== 'success') {
-        setIsSubmitting(false);
-        setPaymentStatus('idle');
-      }
     }
   };
-
-  // State for tracking the last order ID
-  const [lastOrderId, setLastOrderId] = useState<string>('');
-
-  // Payment confirmation component
-  const PaymentConfirmation = ({ orderId }: { orderId: string }) => (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-card p-6 rounded-lg shadow-lg max-w-md w-full animate-in fade-in slide-in-from-bottom-10">
-        <div className="flex flex-col items-center text-center space-y-4">
-          <div className="h-16 w-16 bg-green-100 rounded-full flex items-center justify-center">
-            <CheckCircle className="h-8 w-8 text-green-600" />
-          </div>
-          <h2 className="text-2xl font-bold">Payment Successful!</h2>
-          <p className="text-muted-foreground">
-            Your order has been placed successfully. You will be redirected to your orders page.
-          </p>
-          <p className="font-medium">Order ID: {orderId}</p>
-          <Button 
-            variant="hero" 
-            className="w-full mt-4"
-            onClick={() => navigate('/orders')}
-          >
-            View My Orders
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
 
   // ✅ Empty cart state
   if (items.length === 0) {
@@ -410,22 +412,12 @@ const Checkout = () => {
     );
   }
 
-  // ✅ Calculate additional charges
-  const shippingCost = total >= 500 ? 0 : 50;
-  const taxAmount = total * 0.05; // 5% tax
-  const finalTotal = total + shippingCost + taxAmount;
-
   return (
       <div className="min-h-screen bg-gradient-to-b from-background to-muted">
         <Navbar />
         <div className="container mx-auto px-4 pt-32 pb-16">
-          {/* ✅ Header with back button */}
           <div className="mb-8">
-            <Button
-                variant="ghost"
-                onClick={() => navigate(-1)}
-                className="mb-4"
-            >
+            <Button variant="ghost" onClick={() => navigate(-1)} className="mb-4">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back
             </Button>
@@ -437,15 +429,7 @@ const Checkout = () => {
             </p>
           </div>
 
-          {/* ✅ Offline Warning */}
-          {!isOnline && (
-              <div className="mb-6 p-4 rounded-lg bg-orange-50 dark:bg-orange-950/20 border border-orange-200 dark:border-orange-800 text-orange-700 dark:text-orange-400 flex items-center gap-2 animate-fade-in">
-                <WifiOff className="h-5 w-5 flex-shrink-0" />
-                <span>You're offline. Please connect to the internet to complete your order.</span>
-              </div>
-          )}
 
-          {/* ✅ Cart updating warning */}
           {isUpdating && (
               <div className="mb-6 p-4 rounded-lg bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-400 flex items-center gap-2 animate-fade-in">
                 <Loader2 className="h-5 w-5 flex-shrink-0 animate-spin" />
@@ -455,7 +439,6 @@ const Checkout = () => {
 
           <form onSubmit={handlePlaceOrder} className="grid lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2 space-y-6">
-              {/* ✅ Delivery Address Section */}
               <Card className="animate-fade-in shadow-lg">
                 <CardHeader>
                   <div className="flex items-center justify-between">
@@ -477,7 +460,6 @@ const Checkout = () => {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {/* Saved Addresses */}
                   {!showAddressForm && addresses.length > 0 && (
                       <div className="space-y-3">
                         <Label>Saved Addresses</Label>
@@ -528,7 +510,6 @@ const Checkout = () => {
                       </div>
                   )}
 
-                  {/* Address Form */}
                   {showAddressForm && (
                       <div className="space-y-4 animate-fade-in">
                         <div className="grid md:grid-cols-2 gap-4">
@@ -642,7 +623,6 @@ const Checkout = () => {
                 </CardContent>
               </Card>
 
-              {/* ✅ Payment Method Section */}
               <Card className="animate-fade-in shadow-lg">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -652,29 +632,27 @@ const Checkout = () => {
                 </CardHeader>
                 <CardContent>
                   <div className="p-4 border-2 rounded-lg bg-primary/5 border-primary">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <CreditCard className="h-5 w-5" />
-                    <div>
-                      <p className="font-semibold">Razorpay Payment</p>
-                      <p className="text-xs text-muted-foreground">Credit/Debit/UPI/Net Banking</p>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <CreditCard className="h-5 w-5" />
+                        <div>
+                          <p className="font-semibold">Razorpay Payment</p>
+                          <p className="text-xs text-muted-foreground">Credit/Debit/UPI/Net Banking</p>
+                        </div>
+                      </div>
+                      <CheckCircle className="h-5 w-5 text-primary" />
                     </div>
                   </div>
-                  <CheckCircle className="h-5 w-5 text-primary" />
-                </div>
-              </div>
                 </CardContent>
               </Card>
             </div>
 
-            {/* ✅ Order Summary Section */}
             <div className="lg:col-span-1">
               <Card className="sticky top-24 animate-fade-in shadow-lg">
                 <CardHeader>
                   <CardTitle>{t('checkout.orderSummary')}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {/* Items List */}
                   <div className="space-y-3 max-h-60 overflow-y-auto">
                     {items.map((item) => (
                         <div key={item.id} className="flex gap-3 pb-3 border-b">
@@ -698,7 +676,6 @@ const Checkout = () => {
 
                   <Separator />
 
-                  {/* Price Breakdown */}
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between">
                     <span className="text-muted-foreground">
@@ -709,7 +686,7 @@ const Checkout = () => {
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Shipping</span>
                       <span className={shippingCost === 0 ? 'text-green-600 dark:text-green-400 font-semibold' : ''}>
-                      {shippingCost === 0 ? 'FREE' : `₹${shippingCost}`}
+                      {shippingCost === 0 ? 'FREE' : `₹${shippingCost.toFixed(2)}`}
                     </span>
                     </div>
                     {total < 500 && (
@@ -726,49 +703,50 @@ const Checkout = () => {
 
                   <Separator />
 
-                  {/* Total */}
                   <div className="flex justify-between font-bold text-lg pt-2">
                     <span>Total:</span>
                     <span className="text-primary">₹{finalTotal.toFixed(2)}</span>
                   </div>
 
-                  {/* Place Order Button */}
                   <Button
                       type="submit"
                       className="w-full"
-                      variant={paymentStatus === 'success' ? 'success' : paymentStatus === 'error' ? 'destructive' : 'hero'}
                       size="lg"
-                      disabled={isSubmitting || addressLoading || !isOnline || isUpdating}
+                      disabled={isSubmitting || addressLoading || isUpdating}
                   >
-                    {isSubmitting && paymentStatus === 'loading' && (
+                    {paymentStatus === 'loading' && (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                           Initializing Payment...
                         </>
                     )}
-                    {isSubmitting && paymentStatus === 'processing' && (
+                    {paymentStatus === 'processing' && (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                           Processing Payment...
                         </>
                     )}
-                    {isSubmitting && paymentStatus === 'idle' && (
+                    {paymentStatus === 'verifying' && (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Processing...
+                          Verifying Payment...
                         </>
                     )}
-                    {paymentStatus === 'success' && 'Payment Successful!'}
-                    {paymentStatus === 'error' && 'Payment Failed - Try Again'}
-                    {!isSubmitting && paymentStatus === 'idle' && (
+                    {paymentStatus === 'success' && (
                         <>
-                          {t('checkout.placeOrder')}
+                          <CheckCircle className="mr-2 h-4 w-4" />
+                          Payment Successful!
+                        </>
+                    )}
+                    {paymentStatus === 'error' && 'Payment Failed - Try Again'}
+                    {paymentStatus === 'idle' && !isSubmitting && (
+                        <>
+                          Pay ₹{finalTotal.toFixed(2)}
                           <span className="ml-2">→</span>
                         </>
                     )}
                   </Button>
 
-                  {/* Security Badge */}
                   <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground pt-2">
                     <Shield className="h-4 w-4" />
                     <span>Secure & Encrypted Payment</span>

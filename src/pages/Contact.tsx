@@ -28,7 +28,7 @@ const Contact = () => {
                   <Mail className="w-7 h-7 text-primary" />
                 </div>
                 <h3 className="font-semibold mb-2">Email Us</h3>
-                <p className="text-muted-foreground">support@herbomark.com</p>
+                <p className="text-muted-foreground">herbomark9@gmail.com</p>
               </Card>
 
               <Card className="p-6 text-center">
@@ -36,7 +36,7 @@ const Contact = () => {
                   <Phone className="w-7 h-7 text-primary" />
                 </div>
                 <h3 className="font-semibold mb-2">Call Us</h3>
-                <p className="text-muted-foreground">+91 1234567890</p>
+                <p className="text-muted-foreground">+91 7470546857</p>
               </Card>
 
               <Card className="p-6 text-center">
@@ -44,7 +44,7 @@ const Contact = () => {
                   <MapPin className="w-7 h-7 text-primary" />
                 </div>
                 <h3 className="font-semibold mb-2">Visit Us</h3>
-                <p className="text-muted-foreground">Mumbai, Maharashtra, India</p>
+                <p className="text-muted-foreground">Neemuch, Madhya Pradesh, India</p>
               </Card>
             </div>
 

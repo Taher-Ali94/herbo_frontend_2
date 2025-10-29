@@ -1,3 +1,4 @@
+// AdminProducts.tsx — updated to use `qty` (no `stock` or `featured`)
 import { useEffect, useState } from 'react';
 import AdminLayout from '@/components/admin/AdminLayout';
 import { Product, ProductService } from '@/lib/api';
@@ -19,7 +20,6 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
-  DialogClose,
 } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -58,7 +58,6 @@ import {
   Trash2,
   MoreVertical,
   RefreshCw,
-  AlertCircle,
   Image as ImageIcon,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -69,7 +68,6 @@ import * as z from 'zod';
 
 const ITEMS_PER_PAGE = 10;
 
-// Form schema for product validation
 const productSchema = z.object({
   title: z.string().min(3, { message: 'Title must be at least 3 characters' }),
   description: z.string().min(10, { message: 'Description must be at least 10 characters' }),
@@ -98,7 +96,6 @@ const AdminProducts = () => {
   const [formAction, setFormAction] = useState<'add' | 'edit'>('add');
   const [submitting, setSubmitting] = useState(false);
 
-  // Initialize form
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productSchema),
     defaultValues: {
@@ -114,28 +111,51 @@ const AdminProducts = () => {
   const fetchProducts = async () => {
     try {
       setLoading(true);
-      const data = await ProductService.all();
-      const productArray = Array.isArray(data) ? data : [];
+
+      // backend may return: Product[] OR { products: Product[] } OR { data: Product[] }
+      const raw = await ProductService.all();
+
+      let productArray: Product[] = [];
+      if (Array.isArray(raw)) {
+        productArray = raw;
+      } else if (raw && typeof raw === 'object') {
+        // common nesting keys
+        productArray = (raw ).products ?? (raw ).data ?? (raw).items ?? [];
+        if (!Array.isArray(productArray)) productArray = [];
+      } else {
+        productArray = [];
+      }
+
+      // Optionally sort products by createdAt (if available) newest first
+      if (productArray.length > 0 && (productArray[0] ).createdAt) {
+        productArray = productArray.slice().sort((a, b) => {
+          const ta = new Date((a).createdAt).getTime();
+          const tb = new Date((b).createdAt).getTime();
+          return tb - ta;
+        });
+      }
+
       setProducts(productArray);
       setFilteredProducts(productArray);
-      
-      // Extract unique categories
+
       const uniqueCategories = Array.from(
-        new Set(productArray.map(product => product.category))
+          new Set(productArray.map(p => p.category).filter(Boolean))
       );
       setCategories(uniqueCategories);
-      
+
       setError(null);
     } catch (err: unknown) {
       console.error('Failed to load products:', err);
       const message = (err && typeof err === 'object' && 'message' in err)
-        ? String((err as { message?: unknown }).message)
-        : 'Failed to load products';
+          ? String((err as { message?: unknown }).message)
+          : 'Failed to load products';
       setError(message);
+      // keep previous product list instead of wiping it (optional)
     } finally {
       setLoading(false);
     }
   };
+
 
   useEffect(() => {
     fetchProducts();
@@ -143,27 +163,24 @@ const AdminProducts = () => {
 
   useEffect(() => {
     let result = [...products];
-    
-    // Apply category filter
+
     if (categoryFilter !== 'all') {
       result = result.filter(product => product.category === categoryFilter);
     }
-    
-    // Apply search filter
+
     if (searchTerm) {
       const lowerSearchTerm = searchTerm.toLowerCase();
-      result = result.filter(product => 
-        product.title.toLowerCase().includes(lowerSearchTerm) ||
-        product.description.toLowerCase().includes(lowerSearchTerm) ||
-        product.category.toLowerCase().includes(lowerSearchTerm)
+      result = result.filter(product =>
+        (product.title || '').toLowerCase().includes(lowerSearchTerm) ||
+        (product.description || '').toLowerCase().includes(lowerSearchTerm) ||
+        (product.category || '').toLowerCase().includes(lowerSearchTerm)
       );
     }
-    
+
     setFilteredProducts(result);
-    setCurrentPage(1); // Reset to first page when filters change
+    setCurrentPage(1);
   }, [products, categoryFilter, searchTerm]);
 
-  // Pagination logic
   const totalPages = Math.ceil(filteredProducts.length / ITEMS_PER_PAGE);
   const paginatedProducts = filteredProducts.slice(
     (currentPage - 1) * ITEMS_PER_PAGE,
@@ -178,6 +195,7 @@ const AdminProducts = () => {
       price: 0,
       category: '',
       imgSrc: '',
+      qty: 0,
     });
     setIsAddDialogOpen(true);
   };
@@ -186,12 +204,12 @@ const AdminProducts = () => {
     setFormAction('edit');
     setSelectedProduct(product);
     form.reset({
-      title: product.title,
+      title: product.title || '',
       description: product.description || '',
-      price: product.price,
+      price: (product.price as number) || 0,
       category: product.category || '',
       imgSrc: product.imgSrc || '',
-      qty: product.qty || 0,
+      qty: typeof product.qty === 'number' ? product.qty : 0,
     });
     setIsEditDialogOpen(true);
   };
@@ -204,10 +222,18 @@ const AdminProducts = () => {
   const onSubmit = async (values: ProductFormValues) => {
     try {
       setSubmitting(true);
-      
+
       if (formAction === 'add') {
-        // Add new product
-        const newProduct = await ProductService.create(values);
+        // Create a properly structured payload
+        const payload = {
+          title: values.title,
+          description: values.description,
+          price: Number(values.price),
+          category: values.category,
+          imgSrc: values.imgSrc,
+          qty: Number(values.qty)
+        };
+        const newProduct = await ProductService.create(payload);
         setProducts(prev => [...prev, newProduct]);
         toast({
           title: "Product added",
@@ -215,9 +241,17 @@ const AdminProducts = () => {
         });
         setIsAddDialogOpen(false);
       } else if (formAction === 'edit' && selectedProduct) {
-        // Update existing product
-        const updatedProduct = await ProductService.update(selectedProduct._id, values);
-        setProducts(prev => 
+        // Create a properly structured payload
+        const payload = {
+          title: values.title,
+          description: values.description,
+          price: Number(values.price),
+          category: values.category,
+          imgSrc: values.imgSrc,
+          qty: Number(values.qty)
+        };
+        const updatedProduct = await ProductService.update(selectedProduct._id, payload);
+        setProducts(prev =>
           prev.map(p => p._id === selectedProduct._id ? updatedProduct : p)
         );
         toast({
@@ -240,7 +274,7 @@ const AdminProducts = () => {
 
   const confirmDelete = async () => {
     if (!selectedProduct) return;
-    
+
     try {
       setSubmitting(true);
       await ProductService.remove(selectedProduct._id);
@@ -262,7 +296,8 @@ const AdminProducts = () => {
     }
   };
 
-  const formatPrice = (price: number) => {
+  const formatPrice = (price?: number) => {
+    if (typeof price !== 'number' || Number.isNaN(price)) return '—';
     return `₹${price.toFixed(2)}`;
   };
 
@@ -338,7 +373,7 @@ const AdminProducts = () => {
                       <TableHead>Product</TableHead>
                       <TableHead>Category</TableHead>
                       <TableHead>Price</TableHead>
-                      <TableHead>Stock</TableHead>
+                      <TableHead>Qty</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
@@ -370,6 +405,20 @@ const AdminProducts = () => {
                           </TableCell>
                           <TableCell>{product.category}</TableCell>
                           <TableCell>{formatPrice(product.price)}</TableCell>
+
+                          {/* Qty value */}
+                          <TableCell className="text-right">{typeof product.qty === 'number' ? product.qty : 0}</TableCell>
+
+                          {/* Status */}
+                          <TableCell>
+                            {(product.qty || 0) > 0 ? (
+                              <Badge>In stock</Badge>
+                            ) : (
+                              <Badge variant="destructive">Out of stock</Badge>
+                            )}
+                          </TableCell>
+
+                          {/* Actions */}
                           <TableCell className="text-right">
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
@@ -422,7 +471,6 @@ const AdminProducts = () => {
               </PaginationItem>
               
               {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                // Show first page, last page, current page, and pages around current
                 let pageToShow;
                 if (totalPages <= 5) {
                   pageToShow = i + 1;
@@ -546,38 +594,36 @@ const AdminProducts = () => {
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Category</FormLabel>
-                      <Select 
-                        onValueChange={(value) => {
-                          if (value === "new") {
-                            // Prompt for new category
-                            const newCategory = prompt("Enter new category name:");
-                            if (newCategory && newCategory.trim()) {
-                              // Add to categories if it doesn't exist
-                              if (!categories.includes(newCategory)) {
-                                setCategories(prev => [...prev, newCategory]);
+                      <FormControl>
+                        <Select 
+                          value={field.value}
+                          onValueChange={(value) => {
+                            if (value === "new") {
+                              const newCategory = prompt("Enter new category name:");
+                              if (newCategory && newCategory.trim()) {
+                                if (!categories.includes(newCategory)) {
+                                  setCategories(prev => [...prev, newCategory]);
+                                }
+                                field.onChange(newCategory);
                               }
-                              field.onChange(newCategory);
+                            } else {
+                              field.onChange(value);
                             }
-                          } else {
-                            field.onChange(value);
-                          }
-                        }} 
-                        defaultValue={field.value}
-                      >
-                        <FormControl>
+                          }} 
+                        >
                           <SelectTrigger>
                             <SelectValue placeholder="Select category" />
                           </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {categories.map((category) => (
-                            <SelectItem key={category} value={category}>
-                              {category}
-                            </SelectItem>
-                          ))}
-                          <SelectItem value="new">+ Add New Category</SelectItem>
-                        </SelectContent>
-                      </Select>
+                          <SelectContent>
+                            {categories.map((category) => (
+                              <SelectItem key={category} value={category}>
+                                {category}
+                              </SelectItem>
+                            ))}
+                            <SelectItem value="new">+ Add New Category</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -585,10 +631,10 @@ const AdminProducts = () => {
                 
                 <FormField
                   control={form.control}
-                  name="stock"
+                  name="qty"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Stock</FormLabel>
+                      <FormLabel>Qty</FormLabel>
                       <FormControl>
                         <Input 
                           type="number" 
@@ -612,29 +658,6 @@ const AdminProducts = () => {
                       <Input placeholder="https://example.com/image.jpg" {...field} />
                     </FormControl>
                     <FormMessage />
-                  </FormItem>
-                )}
-              />
-              
-              <FormField
-                control={form.control}
-                name="featured"
-                render={({ field }) => (
-                  <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4">
-                    <FormControl>
-                      <input
-                        type="checkbox"
-                        checked={field.value}
-                        onChange={field.onChange}
-                        className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                      />
-                    </FormControl>
-                    <div className="space-y-1 leading-none">
-                      <FormLabel>Featured Product</FormLabel>
-                      <p className="text-sm text-muted-foreground">
-                        Featured products are displayed prominently on the homepage
-                      </p>
-                    </div>
                   </FormItem>
                 )}
               />

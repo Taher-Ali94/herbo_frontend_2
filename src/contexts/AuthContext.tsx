@@ -53,7 +53,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isAdmin: boolean;
   roles: string[];
-  register: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, fullName?: string) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -97,7 +97,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return () => window.removeEventListener('auth:token', handleTokenChange as EventListener);
   }, []);
 
-  const register = async (email: string, password: string) => {
+  const register = async (email: string, password: string, fullName?: string) => {
     const data = await AuthService.register(email, password);
     const accessToken = data?.accessToken;
     if (!accessToken) {
